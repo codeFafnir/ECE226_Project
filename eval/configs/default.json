@@ -1,0 +1,8 @@
+{
+  "systems": ["abrmoe", "r1_vllm_fp8", "r2_vllm_bf16_offload", "r3_llamacpp"],
+  "datasets": ["speedbench_qualitative", "speedbench_throughput_8k", "wikitext2", "gsm8k_250", "mmlu_1k", "longbench", "ruler_niah"],
+  "budgets_gb": [8, 12, 16, 24, 32],
+  "concurrency": [1, 4, 16],
+  "repeats": 3,
+  "enable_thinking": false
+}
