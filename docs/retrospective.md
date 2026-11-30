@@ -3,7 +3,43 @@
 Status tags: **CPU-verified** = covered by a passing test on the Mac CPU env (52 passed, 1 skipped).
 **Hub-only** = code written, never executed against a GPU or vLLM; no claim of correctness.
 
-## CPU-verified
+## Mixed-KV experiment (Marco-Nano, vLLM, A6000)
+
+### CPU-verified (`tests/test_kvmix*.py`, `tests/test_longctx.py`)
+
+- Quantizer error shrinks with bits; shape and dtype preserved.
+- Budget math: `hi_frac_for_budget`, stored-bit accounting including the 0.25-bit scale and zero-point.
+- Selectors: top-`ceil(hi_frac * n)` per head, deterministic, sink and window never touched, hi count within budget; a strongly attended block stays hi under `zipcache`.
+- Probe saliency equals ZipCache's normalized column mean (Eq. 8) on a hand-built attention matrix.
+- Engine: with `uniform`, `hi_frac=1`, aged blocks equal `fake_quant(original, hi_bits)` exactly; sink and window blocks are bit-identical to the input.
+- vLLM adapter against a fake forward context: env parsing, per-layer control file, request tracking (raises on lost state), stats lines, class patching.
+- Long-document windows, NIAH needle placement and length, scored-tail split, report bootstrap CIs, realized-bit accounting, hypothesis checks.
+
+### Hub-only (nothing below has run)
+
+| Item | What is unverified |
+|---|---|
+| `kvmix_vllm/hook.py` against vLLM 0.34 | Attention class path, `get_forward_context().attn_metadata[layer_name]`, field names (`block_table`, `seq_lens`, `query_start_loc`), `layer.kv_cache` as list or tensor, `layer.impl.scale`, layout `[2, NB, bs, H, D]` on `TRITON_ATTN`, dummy-run behavior at startup |
+| H0 fidelity | The plugin quantizer (uniform min-max after random Hadamard) is not vLLM's `int4_per_token_head` (which stores the zero-point in the scale mantissa); only the measured dNLL gap says whether the emulation is valid. INT2 is uniform here, vLLM's INT2 uses Lloyd-Max centroids |
+| Native dtypes on sm_86 | `turboquant_*` and `fp8_per_token_head` may not start (Ampere FP8 store bug, [#50248](https://github.com/vllm-project/vllm/pull/50248)); `gate_kv.sh` records which do |
+| Marco-Nano in vLLM, `prompt_logprobs` over 16k tokens, chunked prefill with `--max-num-batched-tokens 256` | never started |
+| Data | `emozilla/pg19-test` column and availability unchecked (`SOURCE=wikitext2` is the alternative) |
+| All hypotheses H0-H4 | not tested; `eval.kvmix_report` produces the verdicts mechanically from the arms |
+
+### Design deviations from the plan, as built
+
+- Tiering is not irreversible: a hi block is demoted to lo (re-quantized from its already quantized values) when it falls out of the top-`hi_frac` set, so early blocks stay hi while few blocks have aged. Hi count never exceeds `ceil(hi_frac * aged blocks)`; lo blocks are never promoted.
+- The third budget is 4.5 mean code bits with INT8/INT4. Four bits with INT8/INT4 is degenerate (all INT4).
+- Budgets count code bits; realized overall bits (BF16 sink and window, scale and zero-point included) come from the layer-0 tier counts in `kvstats.jsonl`.
+- Every quality arm, including the BF16 reference, runs eager with 256-token prefill chunks and no prefix cache; native-dtype perf runs on a separate default server.
+- Plugin arms use a fixed recent window of 128 tokens (effective 128 to 384 with chunking) and a 16-token sink.
+- Quality arms run at concurrency 1; the plugin tracks at most 512 (layer, request) states and raises if it loses one.
+- The plan's `native_int4_skip4` arm takes its layer list from the plugin's per-layer uniform-INT2 dNLL sweep (`run_sensitivity.sh`, 3 documents).
+- The ABR expert-movement code, simulator, and `abrmoe_vllm` plugin are untouched; the vLLM entry point `abrmoe` was replaced by `kvmix`. The old hub scripts moved to `lib_abr.sh`.
+
+## ABR-MoE (deferred)
+
+### CPU-verified
 
 | Claim | Evidence |
 |---|---|

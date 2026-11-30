@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # P7 ABR systems on real SPEED-Bench. Resumable. Needs the BF16 reference from run_baselines.sh.
 # Usage: REQ_DIR=... BANK_DIR=... DERIVED_DIR=... BUDGETS="16 24 32" bash bench/hub/run_abr.sh
-source "$(dirname "$0")/lib.sh"
+source "$(dirname "$0")/lib_abr.sh"
 source "$(dirname "$0")/serve_abr.sh"
 : "${REQ_DIR:?}"; : "${BANK_DIR:?}"; : "${DERIVED_DIR:?}"
 BUDGETS="${BUDGETS:-16 24 32}"

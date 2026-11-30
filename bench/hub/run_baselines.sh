@@ -2,7 +2,7 @@
 # P3: vLLM baselines on real SPEED-Bench. Resumable: re-running skips finished request ids.
 # Prereq: prepared requests files from `python -m eval.datasets.prepare_requests` under $REQ_DIR.
 # Usage: REQ_DIR=... BUDGETS="16 24 32" CONCURRENCY="1 4 16" bash bench/hub/run_baselines.sh
-source "$(dirname "$0")/lib.sh"
+source "$(dirname "$0")/lib_abr.sh"
 : "${REQ_DIR:?dir with qualitative.jsonl, throughput_1k.jsonl, throughput_8k.jsonl}"
 BUDGETS="${BUDGETS:-16 24 32}"
 CONCURRENCY="${CONCURRENCY:-1 4 16}"

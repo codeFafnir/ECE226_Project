@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # P4 on the hub: real calibration + GPTQ planes -> bank, per-rung wikitext2 perplexity gate, derived vLLM checkpoint.
 # Usage: BANK_DIR=... DERIVED_DIR=... bash bench/hub/quantize.sh   (resumable per layer)
-source "$(dirname "$0")/lib.sh"
+source "$(dirname "$0")/lib_abr.sh"
 : "${BANK_DIR:?}"; : "${DERIVED_DIR:?}"
 MODEL_DIR="$(snapshot_dir "$BF16")"
 cd "$ROOT"

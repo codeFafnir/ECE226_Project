@@ -1,19 +1,28 @@
 #!/usr/bin/env bash
-# Shared helpers for hub runs. Source this file; do not execute.
+# Shared helpers for the mixed-KV hub runs (Marco-Nano on vLLM). Source this file; do not execute.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RESULTS="${RESULTS:-$ROOT/bench/results}"
+KV_DIR="$RESULTS/kv"
+DATA_DIR="${DATA_DIR:-$KV_DIR/data}"
 PORT="${PORT:-8100}"
 BASE_URL="http://127.0.0.1:${PORT}"
 SERVED_NAME="m"
 LOG_DIR="$HOME/hublogs/server"   # home persists across pod restarts
-mkdir -p "$LOG_DIR"
+mkdir -p "$LOG_DIR" "$KV_DIR"
 
-gpu_total_gb() { nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -1 | awk '{printf "%.2f", $1/1024}'; }
-
-# util = budget_gb / total_gb (vLLM --gpu-memory-utilization covers weights + KV + activations)
-util_for_budget() { awk -v b="$1" -v t="$(gpu_total_gb)" 'BEGIN{printf "%.3f", b/t}'; }
+MODEL=AIDC-AI/Marco-Nano-Instruct
+N_LAYERS=28
+MAXLEN="${MAXLEN:-17408}"            # 16k documents + generation headroom
+SCORE_TOKENS="${SCORE_TOKENS:-2000}" # teacher-forced tail of every document
+TOPK="${TOPK:-20}"
+CHUNK="${CHUNK:-256}"                # prefill chunk: earlier chunks are already quantized when later ones are scored
+UTIL="${UTIL:-0.85}"
+ATTN_BACKEND="${ATTN_BACKEND:-TRITON_ATTN}"  # the backend that implements int4/int8_per_token_head
+REF="$KV_DIR/reference.jsonl"
+KVMIX_WINDOW="${KVMIX_WINDOW:-128}"
+KVMIX_SINK="${KVMIX_SINK:-16}"
 
 wait_healthy() {
   local tries=${1:-180}
@@ -25,63 +34,68 @@ wait_healthy() {
   return 1
 }
 
-# start_server <tag> <vllm serve args...>; sets SERVER_PID; returns 1 if the server never became healthy
+# start_server <tag> <extra vllm args...>; sets SERVER_PID; returns 1 if the server never became healthy
 start_server() {
   local tag="$1"; shift
   # nohup: a dropped terminal websocket sends SIGHUP and would otherwise kill the server.
-  nohup vllm serve "$@" --host 127.0.0.1 --port "$PORT" --served-model-name "$SERVED_NAME" \
-    --max-num-seqs 32 --disable-log-stats --disable-uvicorn-access-log \
+  nohup vllm serve "$MODEL" --dtype bfloat16 --max-model-len "$MAXLEN" --gpu-memory-utilization "$UTIL" \
+    --attention-backend "$ATTN_BACKEND" --host 127.0.0.1 --port "$PORT" --served-model-name "$SERVED_NAME" \
+    --max-num-seqs 8 --disable-log-stats --disable-uvicorn-access-log "$@" \
     >"$LOG_DIR/$tag.log" 2>&1 &
   SERVER_PID=$!
   wait_healthy
 }
 
 stop_server() {
-  kill "$SERVER_PID" 2>/dev/null || true
-  wait "$SERVER_PID" 2>/dev/null || true
+  kill "${SERVER_PID:-}" 2>/dev/null || true
+  wait "${SERVER_PID:-}" 2>/dev/null || true
+  pkill -u "$USER" -f "vllm serve" 2>/dev/null || true   # server started in a subshell
   # orphaned engine workers keep VRAM and make the next server die on OOM
   pkill -u "$USER" -f "VLLM::" 2>/dev/null || true
   sleep 10   # let VRAM free
 }
 
-# Pod RAM limit in GB (cgroup v2, then v1, then host MemTotal); this is what the OOM killer enforces.
-pod_ram_gb() {
-  local lim
-  lim=$(cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null | grep -E '^[0-9]+$' | head -1 || true)
-  [ -n "$lim" ] && [ "$lim" -lt $((1 << 50)) ] || lim=$(awk '/MemTotal/{print $2*1024}' /proc/meminfo)
-  awk -v b="$lim" 'BEGIN{printf "%d", b/1024^3}'
+# Quality servers: eager + small prefill chunks + no prefix cache, so every arm (and the BF16
+# reference) sees the same chunked schedule and the plugin can mutate cache blocks in place.
+serve_quality() {  # <tag> <extra vllm args...>
+  local tag="$1"; shift
+  start_server "$tag" --enforce-eager --no-enable-prefix-caching --max-num-batched-tokens "$CHUNK" "$@"
 }
 
-# Host RAM kept free of pinned offload for python, vLLM API/engine processes and CUDA context.
-HOST_RESERVE_GB="${HOST_RESERVE_GB:-12}"
-POD_RAM_GB="$(pod_ram_gb)"
-OFFLOAD_MAX_GB="${OFFLOAD_MAX_GB:-$((POD_RAM_GB - HOST_RESERVE_GB))}"
-[ "$OFFLOAD_MAX_GB" -gt 0 ] || { echo "pod RAM ${POD_RAM_GB} GB leaves no room for offload"; return 1 2>/dev/null || exit 1; }
-BF16_GB=61
-OFFLOAD_OVERHEAD_GB=4   # KV + activations kept on GPU inside the budget
+# kvmix_env <selector> <hi_bits> <lo_bits> <hi_frac> <stats file> <layer control file or empty>
+kvmix_env() {
+  export KVMIX_SELECTOR="$1" KVMIX_HI_BITS="$2" KVMIX_LO_BITS="$3" KVMIX_HI_FRAC="$4"
+  export KVMIX_STATS="$5" KVMIX_LAYER_CONTROL="$6"
+  export KVMIX_WINDOW KVMIX_SINK KVMIX_BLOCK_SIZE=16 KVMIX_PROBE_FRAC=0.1 KVMIX_SEED=0
+  mkdir -p "$(dirname "$5")"
+  rm -f "$5"
+}
 
-# offload_gb_for_budget <budget_gb>: BF16 weights that do not fit the GPU budget
-offload_gb_for_budget() { awk -v b="$1" -v w="$BF16_GB" -v o="$OFFLOAD_OVERHEAD_GB" 'BEGIN{x=w-(b-o); printf "%d", (x>0?x:0)+1}'; }
-
-MAXLEN="${MAXLEN:-9216}"
-TOPK="${TOPK:-20}"
-REF="$RESULTS/reference/reference.jsonl"
-CONT="$RESULTS/reference/continuations.jsonl"
-REF_SEQS_PER_PASS="${REF_SEQS_PER_PASS:-32}"   # sequences per 48-layer BF16 pass; also the resume unit
-BF16=Qwen/Qwen3-30B-A3B
-FP8=Qwen/Qwen3-30B-A3B-FP8
-
-snapshot_dir() { python -c "from huggingface_hub import snapshot_download as s; print(s('$1'))"; }
-
-eval_system() {  # <system> <budget>
-  local system="$1" budget="$2"
-  for split in $SPLITS; do
-    for c in $CONCURRENCY; do
-      python -m eval.run --run-id "${system}_b${budget}_${split}_c${c}" --system "$system" \
-        --base-url "$BASE_URL" --model-name "$SERVED_NAME" --requests "$REQ_DIR/$split.jsonl" \
-        --concurrency "$c" --out-dir "$RESULTS"
-    done
-  done
+# eval_arm <arm>: teacher-forced quality on the documents plus NIAH accuracy against the running server
+eval_arm() {
+  local arm="$1" out="$KV_DIR/$1"
+  mkdir -p "$out"
   python -m eval.quality.score --base-url "$BASE_URL" --model-name "$SERVED_NAME" \
-    --reference "$REF" --out-dir "$RESULTS/${system}_b${budget}_quality" --top-k "$TOPK" --concurrency 4
+    --reference "$REF" --out-dir "$out/quality" --top-k "$TOPK" --concurrency 1
+  python -m eval.niah --base-url "$BASE_URL" --model-name "$SERVED_NAME" \
+    --niah "$DATA_DIR/niah.jsonl" --out "$out/niah.jsonl"
+}
+
+# native_arm <arm> <kv-cache-dtype> <extra vllm args...>: quality on the quality server, perf on a default server
+native_arm() {
+  local arm="$1" dtype="$2"; shift 2
+  [ -e "$KV_DIR/$arm/DONE" ] && return 0
+  mkdir -p "$KV_DIR/$arm"
+  # explicit || return: callers use `native_arm ... || handler`, which disables set -e inside
+  serve_quality "q_$arm" --kv-cache-dtype "$dtype" "$@" || return 1
+  eval_arm "$arm" || return 1
+  stop_server
+  start_server "p_$arm" --kv-cache-dtype "$dtype" "$@" || return 1
+  grep -h "KV cache size" "$LOG_DIR/p_$arm.log" >"$KV_DIR/$arm/kv_capacity.txt" || echo "no capacity line in log" >"$KV_DIR/$arm/kv_capacity.txt"
+  for c in 1 8; do
+    python -m eval.run --run-id "c$c" --system "$arm" --base-url "$BASE_URL" --model-name "$SERVED_NAME" \
+      --requests "$DATA_DIR/perf.jsonl" --concurrency "$c" --out-dir "$KV_DIR/$arm/perf" || return 1
+  done
+  stop_server
+  touch "$KV_DIR/$arm/DONE"
 }

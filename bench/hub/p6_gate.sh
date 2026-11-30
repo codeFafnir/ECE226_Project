@@ -3,7 +3,7 @@
 #  1. static rung 3 (everything resident) must match the BF16 reference closely through vLLM.
 #  2. ABR policy soak under a tight budget: server stays healthy, residency invariants hold.
 # Usage: REQ_DIR=... BANK_DIR=... DERIVED_DIR=... bash bench/hub/p6_gate.sh
-source "$(dirname "$0")/lib.sh"
+source "$(dirname "$0")/lib_abr.sh"
 source "$(dirname "$0")/serve_abr.sh"
 : "${REQ_DIR:?}"; : "${BANK_DIR:?}"; : "${DERIVED_DIR:?}"
 [ -s "$REF" ] || { echo "missing BF16 reference $REF: run run_baselines.sh first"; exit 1; }

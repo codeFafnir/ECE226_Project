@@ -2,7 +2,28 @@
 
 Paste this file at the start of a new session. It is the full state as of the end of the Mac-side build.
 
-## Goal
+## Current experiment: attention-guided mixed-precision KV cache (Marco-Nano, vLLM, A6000)
+
+Expert movement (ABR) is deferred; everything below the "Deferred" heading describes it and uses `bench/hub/lib_abr.sh`.
+Plan file (do not edit): `/Users/raghu/.cursor/plans/abr_freetoken_marco_restructure_f28aa298.plan.md`.
+
+Model `AIDC-AI/Marco-Nano-Instruct` in BF16, served by vLLM. The BF16-KV server is the quality reference. Arms: native vLLM KV dtypes, plus a plugin (`kvmix_vllm`, enabled by `KVMIX_SELECTOR`) that fake-quantizes the BF16 paged cache in place. A block leaves the BF16 sink/window, is quantized to the hi or lo tier by a selector (`zipcache` normalized probe attention, `h2o`, `keynorm`, `random`, `window`, `uniform`), and hi blocks are demoted to lo when the top-`hi_frac` set shrinks. The quantizer is a random-Hadamard asymmetric per-(token, head) min-max quantizer. Memory is accounted analytically from the logged tier counts.
+
+Hub steps (all under `source bench/hub/env.sh`; reinstall once so the new entry point exists: `uv pip install -e . --no-deps --no-build-isolation`):
+
+1. `bash bench/hub/run_logged.sh gate bash bench/hub/gate_kv.sh`: download, API dump to `bench/results/kv/gate/vllm_api.md`, data, and `status.tsv` (which KV dtypes start on sm_86, and whether the plugin loads). Reconcile `kvmix_vllm/hook.py` with the dump before continuing.
+2. `bash bench/hub/run_logged.sh native bash bench/hub/run_native.sh`: reference and native arms (`NATIVE="..."` to restrict to the dtypes that passed).
+3. `bash bench/hub/run_logged.sh sens bash bench/hub/run_sensitivity.sh`: per-layer sensitivity and the native INT4 arm that keeps the 4 most sensitive layers in BF16.
+4. `bash bench/hub/run_logged.sh kvmix bash bench/hub/run_kvmix.sh`: H0 arm first (`kvmix_uniform4` must match `native_int4_per_token_head`), then 6 selectors x budgets 2.5, 3.0 (INT4/INT2) and 4.5 (INT8/INT4) mean code bits.
+5. Copy `bench/results/kv` to the Mac and run `python -m eval.kvmix_report --kv-dir <dir> --budgets 2.5 3.0 4.5 --out-dir <out>` (writes `summary.md`, `summary.json`, plots).
+
+Code map: `kvmix/quant.py` (quantizer), `kvmix/policy.py` (selectors, budget math), `kvmix/engine.py` (probe saliency and in-place tiering on a `[2, NB, bs, H, D]` cache), `kvmix_vllm/hook.py` (vLLM adapter; all version-specific access is here), `eval/datasets/longctx.py`, `eval/longref.py`, `eval/niah.py`, `eval/layer_sensitivity.py`, `eval/kvmix_report.py`.
+
+Verified on CPU: quantizer, selectors, saliency, engine, adapter against a fake forward context, data builders, report (`pytest -q`: 83 passed, 1 skipped). Not verified: everything that touches real vLLM (the hook's class path, forward-context and metadata field names, cache layout), the Marco-Nano download, and every number.
+
+## Deferred: ABR-MoE inside vLLM
+
+### Goal
 
 Run a real SPEED-Bench workload on a JupyterHub RTX A6000 (48 GB, sm_86, terminal only, no root, internet OK) and compare:
 
