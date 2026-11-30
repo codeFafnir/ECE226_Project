@@ -49,7 +49,7 @@ def test_plane_pool_lru() -> None:
     assert slots.numel() == 3
     assert src.numel() == 3
     pools.pools[0].copy_rows(dst, torch.ones(3, 16, dtype=torch.uint8))
-    pools.set_rung(0, 0, 1)
+    assert int(pools.rung[0, 0]) == 1
     pools.demote(0, 0, 0)
     assert int(pools.rung[0, 0]) == 0
 

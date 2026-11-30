@@ -63,8 +63,8 @@ def _candidate_fetch(
     pi = obs.predicted_expert_probs[e.expert_id]
     g2 = obs.predicted_gate_sq[e.expert_id]
     eps_row = obs.expert_epsilons[e.expert_id]
-    for plane in range(e.rung, params.max_rung):
-        # rung after fetching planes 0..plane is plane+1
+    # planes are nested: only the next plane is a valid fetch
+    for plane in range(e.rung, min(e.rung + 1, params.max_rung)):
         new_rung = plane + 1
         old_eps = eps_row[e.rung] if e.rung < len(eps_row) else 1.0
         new_eps = eps_row[new_rung] if new_rung < len(eps_row) else eps_row[-1]

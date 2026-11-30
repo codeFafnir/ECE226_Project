@@ -71,3 +71,11 @@ def apply_incoherence_weight(
             return fwht(w, dim=0)
         return block_hadamard(w, block, dim=0)
     raise ValueError(f"unknown mode {mode}")
+
+
+def apply_incoherence_activation(x: torch.Tensor, signs: torch.Tensor, block: int) -> torch.Tensor:
+    """Rotate activations [..., in] so that (x'·W'^T) == (x·W^T) for W' from apply_incoherence_weight."""
+    xs = x * signs
+    if is_power_of_two(xs.shape[-1]):
+        return fwht(xs, dim=-1)
+    return block_hadamard(xs, block, dim=-1)

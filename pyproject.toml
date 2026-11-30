@@ -22,6 +22,9 @@ dependencies = [
 dev = ["pytest>=8.0", "ruff>=0.6"]
 cuda = ["triton>=3.0"]
 
+[project.entry-points."vllm.general_plugins"]
+abrmoe = "abrmoe_vllm:register"
+
 [project.scripts]
 abrmoe-serve = "abrmoe.server.app:main"
 abrmoe-eval = "eval.run:main"
@@ -32,7 +35,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["abrmoe*", "eval*"]
+include = ["abrmoe*", "abrmoe_vllm*", "eval*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

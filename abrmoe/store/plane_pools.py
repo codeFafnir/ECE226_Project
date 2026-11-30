@@ -85,8 +85,8 @@ class PlaneSlotPool:
 
     def rebuild(self, cache_size: int) -> None:
         """In-place resize; cold start (FreeToken rebuild semantics)."""
-        if cache_size < self.num_experts:
-            raise ValueError(f"cache_size {cache_size} < num_experts {self.num_experts}")
+        if cache_size < 1:
+            raise ValueError(f"cache_size must be >= 1, got {cache_size}")
         self.cache_size = cache_size
         self.slot_for_id.fill_(-1)
         self.id_of_slot = torch.full(
@@ -102,7 +102,12 @@ class PlaneSlotPool:
 @dataclass
 class MultiPlanePools:
     pools: list[PlaneSlotPool]  # index = plane id
-    rung: torch.Tensor  # [L, E] current rung
+
+    @property
+    def rung(self) -> torch.Tensor:
+        """[L, E] effective rung: leading run of planes resident in their pools."""
+        resident = torch.stack([(p.slot_for_id >= 0) for p in self.pools]).to(torch.int32)
+        return resident.cumprod(dim=0).sum(dim=0).to(torch.int32)
 
     @staticmethod
     def create(
@@ -115,11 +120,7 @@ class MultiPlanePools:
         pools = [
             PlaneSlotPool(num_layers, num_experts, cs, row_bytes, device) for cs in cache_sizes
         ]
-        rung = torch.zeros((num_layers, num_experts), dtype=torch.int32, device=device)
-        return MultiPlanePools(pools=pools, rung=rung)
-
-    def set_rung(self, layer_id: int, expert_id: int, rung: int) -> None:
-        self.rung[layer_id, expert_id] = rung
+        return MultiPlanePools(pools=pools)
 
     def demote(self, layer_id: int, expert_id: int, plane: int) -> None:
         """Free top plane slot without data movement."""
@@ -132,4 +133,3 @@ class MultiPlanePools:
             pool.slot_for_id[layer_id, expert_id] = -1
             pool.id_of_slot[s] = -1
             pool.usage[s] = 0
-        self.rung[layer_id, expert_id] = cur - 1

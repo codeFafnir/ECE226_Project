@@ -94,3 +94,12 @@ class RuntimeBudget(BaseModel):
     kv_budget_bytes: int = Field(ge=0)
     hard_cap_bytes: int = Field(ge=0)
     host_pin_cap_bytes: int = Field(ge=0)
+
+
+def config_from_hf_dict(d: dict[str, object]) -> ModelConfig:
+    """Build ModelConfig from a HF config.json dict (fields are named identically)."""
+    names = ModelConfig.model_fields.keys()
+    missing = [n for n in names if n not in d]
+    if missing:
+        raise KeyError(f"HF config missing fields {missing}")
+    return ModelConfig(**{n: d[n] for n in names})

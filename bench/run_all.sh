@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Clean-pod subset: unit tests + sim sweep + offline eval aggregate.
+# Offline subset: unit tests + sim sweep. Real SPEED-Bench runs: bench/hub/.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -15,6 +15,4 @@ for policy in ("abr", "lru", "hobbit"):
     ), seed=0)
     print(policy, r.model_dump())
 PY
-python -m eval.run --run-id offline-syn --system abrmoe --base-url http://127.0.0.1:9 --model-name abrmoe --max-examples 4 || true
-python -m eval.aggregate --results-dir bench/results --out bench/results/aggregate.json
-echo "DONE"
+echo "DONE (offline subset: tests + sim; real runs live in bench/hub/)"

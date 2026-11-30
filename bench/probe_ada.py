@@ -9,12 +9,6 @@ from pathlib import Path
 import torch
 
 
-def _write_probe(out: dict[str, object]) -> None:
-    path = Path("bench/results/probe.json")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(out, indent=2))
-
-
 def main() -> None:
     out = {
         "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "none",
@@ -26,7 +20,7 @@ def main() -> None:
         "fp8_e4m3fn": False,
     }
     if not torch.cuda.is_available():
-        _write_probe(out)
+        Path("bench/results/probe.json").write_text(json.dumps(out, indent=2))
         return
 
     # pin probe
@@ -61,7 +55,7 @@ def main() -> None:
 
     out["o_direct"] = hasattr(os, "O_DIRECT")
 
-    _write_probe(out)
+    Path("bench/results/probe.json").write_text(json.dumps(out, indent=2))
     print(out)
 
 

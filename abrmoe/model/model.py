@@ -17,12 +17,6 @@ from abrmoe.model.layers import (
 from abrmoe.model.protocols import ExpertBackend, KVBackend
 
 
-@torch.no_grad()
-def _normal_cpu_gen_(tensor: torch.Tensor, std: float, gen: torch.Generator) -> None:
-    """Fill tensor from a CPU generator so weights match across devices."""
-    tensor.copy_(torch.randn(tensor.shape, generator=gen) * std)
-
-
 class Qwen3MoeLM(nn.Module):
     def __init__(
         self,
@@ -55,14 +49,14 @@ class Qwen3MoeLM(nn.Module):
 
         for module in self.modules():
             if isinstance(module, nn.Linear):
-                _normal_cpu_gen_(module.weight, std, g)
+                nn.init.normal_(module.weight, mean=0.0, std=std, generator=g)
                 if module.bias is not None:
                     nn.init.zeros_(module.bias)
             elif isinstance(module, nn.Embedding):
-                _normal_cpu_gen_(module.weight, std, g)
+                nn.init.normal_(module.weight, mean=0.0, std=std, generator=g)
             elif isinstance(module, DenseExpertBank):
-                _normal_cpu_gen_(module.gate_up_proj, std, g)
-                _normal_cpu_gen_(module.down_proj, std, g)
+                nn.init.normal_(module.gate_up_proj, mean=0.0, std=std, generator=g)
+                nn.init.normal_(module.down_proj, mean=0.0, std=std, generator=g)
             elif isinstance(module, nn.Parameter):
                 pass
         # routers
@@ -70,7 +64,7 @@ class Qwen3MoeLM(nn.Module):
 
         for module in self.modules():
             if isinstance(module, TopKRouter):
-                _normal_cpu_gen_(module.weight, std, g)
+                nn.init.normal_(module.weight, mean=0.0, std=std, generator=g)
 
     def forward(
         self,

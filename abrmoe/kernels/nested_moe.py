@@ -1,4 +1,4 @@
-"""CPU/GPU reference nested-plane fused MoE (Triton path optional under abrmoe.kernels.triton_moe)."""
+"""Reference nested-plane MoE (CPU/GPU torch); fused dequant lives in abrmoe.kernels.dequant."""
 
 from __future__ import annotations
 
@@ -70,3 +70,37 @@ def planes_from_packed(
     return [
         dequant_2bit(p, s, z, group_size) for p, s, z in zip(packed_list, scales_list, zeros_list)
     ]
+
+
+def rotated_nested_moe_reference(
+    z: torch.Tensor,
+    top_k_index: torch.Tensor,
+    top_k_weights: torch.Tensor,
+    gu_deq: torch.Tensor,
+    dn_deq: torch.Tensor,
+    signs_h: torch.Tensor,
+    signs_i: torch.Tensor,
+    block_h: int,
+    block_i: int,
+) -> torch.Tensor:
+    """Reference for plane-served experts: z [T,H], gu_deq [E,2I,H], dn_deq [E,H,I] in rotated bases.
+
+    Matmuls run in the weights' dtype; entries of top_k_index equal to -1 are skipped.
+
+    Gate/up input is rotated once (signs shared per layer); the SwiGLU output is rotated before
+    the down projection, matching how the weights were quantized.
+    """
+    from abrmoe.quant.hadamard import apply_incoherence_activation
+
+    xr = apply_incoherence_activation(z.float(), signs_h, block_h)
+    out = torch.zeros(z.shape, dtype=torch.float32, device=z.device)
+    wdt = gu_deq.dtype
+    for e in torch.unique(top_k_index).tolist():
+        if e < 0:  # -1 marks entries handled by another chunk
+            continue
+        tok, slot = torch.where(top_k_index == e)
+        gate, up = F.linear(xr[tok].to(wdt), gu_deq[e]).chunk(2, dim=-1)
+        act = apply_incoherence_activation((F.silu(gate) * up).float(), signs_i, block_i)
+        y = F.linear(act.to(wdt), dn_deq[e]).float() * top_k_weights[tok, slot, None].float()
+        out.index_add_(0, tok, y)
+    return out.to(z.dtype)

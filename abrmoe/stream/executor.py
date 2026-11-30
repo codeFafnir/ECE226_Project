@@ -75,9 +75,6 @@ class StreamExecutor:
         ids = torch.tensor([expert_id], dtype=torch.int32, device=pool.device)
         _slots, src, dst = pool.ensure(layer_id, ids)
         if src.numel() == 0:
-            # already resident; still bump rung if needed
-            cur = int(self.pools.rung[layer_id, expert_id].item())
-            self.pools.set_rung(layer_id, expert_id, max(cur, plane + 1))
             return
         row_id = self._row_index(layer_id, expert_id)
         row_bytes = pool.row_bytes
@@ -98,7 +95,6 @@ class StreamExecutor:
         self.stats.bytes_pcie += row_bytes
         if self.pcie_bw_bytes_s > 0:
             self.stats.stall_s += row_bytes / self.pcie_bw_bytes_s
-        self.pools.set_rung(layer_id, expert_id, max(int(self.pools.rung[layer_id, expert_id]), plane + 1))
         self.stats.fetches += 1
 
     def _promote(self, layer_id: int, expert_id: int, plane: int) -> None:

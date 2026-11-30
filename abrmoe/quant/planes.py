@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 import torch
 
+from abrmoe.quant.expert_planes import PLANE_CLIPS
 from abrmoe.quant.gptq import dequant_2bit, hqq_weight_2bit, quantize_weight_2bit
 from abrmoe.quant.hadamard import apply_incoherence_weight, random_signs
 
@@ -47,11 +48,11 @@ def build_residual_planes(
     reconstructed = torch.zeros_like(w)
     epsilons: list[float] = [1.0]  # rung 0 = absent
 
-    for _plane in range(3):
+    for plane in range(3):
         use_gptq = hessian is not None and calib_tokens >= min_hess_tokens
         if use_gptq:
             assert hessian is not None
-            p, s, z = quantize_weight_2bit(residual, hessian, group_size)
+            p, s, z = quantize_weight_2bit(residual, hessian, group_size, PLANE_CLIPS[plane])
         else:
             p, s, z = hqq_weight_2bit(residual, group_size)
         dq = dequant_2bit(p, s, z, group_size)

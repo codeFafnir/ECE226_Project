@@ -188,8 +188,8 @@ class MixedKVManager:
         attention_mask: torch.Tensor | None,
         scaling: float,
     ) -> tuple[torch.Tensor, torch.Tensor | None]:
-        del key, value
-        end = self._len
+        end = key.shape[2]
+        del value
         k, v, keep = self._materialize_kv(layer_id, end)
         n_rep = query.shape[1] // k.shape[1]
         key_states = repeat_kv(k, n_rep)
