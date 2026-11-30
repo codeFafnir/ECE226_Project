@@ -20,3 +20,10 @@ export TORCHINDUCTOR_CACHE_DIR="$BIG/cache/inductor"
 export RESULTS="$BIG/results" BANK_DIR="$BIG/bank" DERIVED_DIR="$BIG/derived"
 # One visible core: stop BLAS/OpenMP oversubscription.
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false
+# Less host RAM: cap glibc arenas, skip .pyc writes, no pip cache.
+export MALLOC_ARENA_MAX=2 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1
+# Less terminal output (floods kill web terminals and notebook kernels) and no telemetry threads.
+export UV_NO_PROGRESS=1 HF_HUB_DISABLE_PROGRESS_BARS=1 TQDM_DISABLE=1 VLLM_LOGGING_LEVEL=WARNING
+export VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1
+# Less GPU fragmentation under tight budgets.
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
