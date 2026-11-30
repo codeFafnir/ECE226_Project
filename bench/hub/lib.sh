@@ -7,7 +7,7 @@ RESULTS="${RESULTS:-$ROOT/bench/results}"
 PORT="${PORT:-8100}"
 BASE_URL="http://127.0.0.1:${PORT}"
 SERVED_NAME="m"
-LOG_DIR="$RESULTS/logs"
+LOG_DIR="$HOME/hublogs/server"   # home persists across pod restarts
 mkdir -p "$LOG_DIR"
 
 gpu_total_gb() { nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -1 | awk '{printf "%.2f", $1/1024}'; }

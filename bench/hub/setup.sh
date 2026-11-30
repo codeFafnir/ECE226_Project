@@ -14,11 +14,4 @@ uv pip install -e "$ROOT" --no-deps --no-build-isolation
 # Only what vLLM does not provide: SPEED-Bench loading and the Triton parity test.
 uv pip install datasets pytest
 # No `uv cache clean`: the venv hardlinks the cache, so it frees no space and deleting ~200 packages' files stalls the pod.
-python - <<'PY'
-import torch, vllm
-print("torch", torch.__version__, "cuda", torch.version.cuda, "avail", torch.cuda.is_available())
-print("vllm", vllm.__version__)
-assert torch.cuda.is_available(), "CUDA torch not active: do not continue"
-import vllm.model_executor.layers.fused_moe.fused_moe_method_base  # noqa: F401
-print("FusedMoEMethodBase importable")
-PY
+python "$ROOT/bench/hub/check_env.py"

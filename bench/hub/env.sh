@@ -27,3 +27,5 @@ export UV_NO_PROGRESS=1 HF_HUB_DISABLE_PROGRESS_BARS=1 TQDM_DISABLE=1 VLLM_LOGGI
 export VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1
 # Less GPU fragmentation under tight budgets.
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+# Python tracebacks on native crashes and unbuffered logs.
+export PYTHONFAULTHANDLER=1 PYTHONUNBUFFERED=1

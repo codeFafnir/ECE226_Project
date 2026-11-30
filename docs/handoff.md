@@ -53,6 +53,8 @@ cd ~/ECE226_Project && git pull && source bench/hub/env.sh
 echo $BIG        # must print /tmp/<user>
 ```
 
+Run any long step as `bash bench/hub/run_logged.sh <name> <cmd>` (detached, log in `~/hublogs/latest.log`, memory in `latest.log.mem`, exit code and OOM hint at the end); vLLM server logs go to `~/hublogs/server/`. After a crash run `bash bench/hub/diag.sh`.
+
 `env.sh` also moves the vLLM, Triton and inductor caches off home and sets single-thread BLAS. Servers start with `nohup` so a dropped terminal does not kill them; run long jobs (download, quantize, matrix) under `nohup ... &` or `tmux`.
 If `/tmp` is not writable, find another: `for d in /tmp /scratch /data /mnt /workspace /var/tmp; do [ -w $d ] && echo $d; done`, then edit `BIG=`.
 
@@ -94,7 +96,7 @@ curl -s localhost:8100/v1/completions -H 'Content-Type: application/json' \
   -d '{"model":"m","prompt":"The capital of France is","max_tokens":16}'
 stop_server
 ```
-Gate: `UP` and sensible text. On failure: `tail -80 $RESULTS/logs/smoke.log`.
+Gate: `UP` and sensible text. On failure: `tail -80 ~/hublogs/server/smoke.log`.
 
 **E. Prepare SPEED-Bench requests**
 Get NVIDIA's SPEED-Bench `prepare_data.py` (check its README; repo location unconfirmed), run it for configs `qualitative`, `throughput_1k`, `throughput_8k` into a data dir, then:
@@ -144,7 +146,7 @@ curl -s localhost:8100/v1/completions -H 'Content-Type: application/json' \
   -d '{"model":"m","prompt":"The capital of France is","max_tokens":16}'
 stop_server
 ```
-Paste `tail -80 $RESULTS/logs/smoke_abr.log` on failure.
+Paste `tail -80 ~/hublogs/server/smoke_abr.log` on failure.
 
 **J. P6 gates**
 ```bash
