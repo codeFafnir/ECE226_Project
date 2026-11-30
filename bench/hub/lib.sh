@@ -30,6 +30,7 @@ start_server() {
   local tag="$1"; shift
   # nohup: a dropped terminal websocket sends SIGHUP and would otherwise kill the server.
   nohup vllm serve "$@" --host 127.0.0.1 --port "$PORT" --served-model-name "$SERVED_NAME" \
+    --max-num-seqs 32 --disable-log-stats --disable-uvicorn-access-log \
     >"$LOG_DIR/$tag.log" 2>&1 &
   SERVER_PID=$!
   wait_healthy
@@ -42,6 +43,27 @@ stop_server() {
   pkill -u "$USER" -f "VLLM::" 2>/dev/null || true
   sleep 10   # let VRAM free
 }
+
+# Pod RAM limit in GB (cgroup v2, then v1, then host MemTotal); this is what the OOM killer enforces.
+pod_ram_gb() {
+  local lim
+  lim=$(cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null | grep -E '^[0-9]+$' | head -1 || true)
+  [ -n "$lim" ] && [ "$lim" -lt $((1 << 50)) ] || lim=$(awk '/MemTotal/{print $2*1024}' /proc/meminfo)
+  awk -v b="$lim" 'BEGIN{printf "%d", b/1024^3}'
+}
+
+# Host RAM kept free of pinned offload for python, vLLM API/engine processes and CUDA context.
+HOST_RESERVE_GB="${HOST_RESERVE_GB:-12}"
+POD_RAM_GB="$(pod_ram_gb)"
+OFFLOAD_MAX_GB="${OFFLOAD_MAX_GB:-$((POD_RAM_GB - HOST_RESERVE_GB))}"
+# The one-off reference server may pin slightly more: nothing else runs while it is up.
+REF_OFFLOAD_GB="${REF_OFFLOAD_GB:-$((OFFLOAD_MAX_GB + 2))}"
+[ "$OFFLOAD_MAX_GB" -gt 0 ] || { echo "pod RAM ${POD_RAM_GB} GB leaves no room for offload"; return 1 2>/dev/null || exit 1; }
+BF16_GB=61
+OFFLOAD_OVERHEAD_GB=4   # KV + activations kept on GPU inside the budget
+
+# offload_gb_for_budget <budget_gb>: BF16 weights that do not fit the GPU budget
+offload_gb_for_budget() { awk -v b="$1" -v w="$BF16_GB" -v o="$OFFLOAD_OVERHEAD_GB" 'BEGIN{x=w-(b-o); printf "%d", (x>0?x:0)+1}'; }
 
 MAXLEN="${MAXLEN:-9216}"
 TOPK="${TOPK:-20}"

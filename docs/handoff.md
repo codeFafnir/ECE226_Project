@@ -212,6 +212,7 @@ Systems: `r2_bf16_offload`, `r1_vllm_fp8`, `abr_abr`, `abr_lru_fixed`, `abr_hobb
 5. P0 plus non-expert weights (about 11 GB) set the budget floor; the 16 GB budget leaves little for KV and P1/P2 slots. Adjust `NONEXPERT_GB`, `KV_RESERVE_GB`, `P1_FRAC` env vars (defaults 3.5, 3, 0.6) if `start_abr` reports too few slots or vLLM reports no KV memory.
 6. Only 1 CPU core visible: quantization CPU-side steps and the torch-loop MoE may be slow.
 7. Overlay disk is ephemeral; home has only 6.3 GB free.
+8. Pod RAM is 32 GB (the OOM-kill limit; `free -g` shows host RAM). `lib.sh` derives `OFFLOAD_MAX_GB = pod RAM - HOST_RESERVE_GB (12)`: R2 budgets needing more pinned offload than that are written as `does_not_fit` (all of 16/24/32 GB), and the BF16 reference runs in its own server with `REF_OFFLOAD_GB = OFFLOAD_MAX_GB + 2`. Report this limit in the retrospective.
 
 ## Rules for the next session
 
