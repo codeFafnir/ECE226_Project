@@ -65,7 +65,6 @@ Run each; stop at the gate and fix before continuing.
 source bench/hub/env.sh
 deactivate 2>/dev/null
 cd ~/ECE226_Project
-uv cache clean
 rm -rf $BIG/venvs/abr
 bash bench/hub/setup.sh $BIG/venvs/abr
 source $BIG/venvs/abr/bin/activate

@@ -13,8 +13,7 @@ uv pip install vllm
 uv pip install -e "$ROOT" --no-deps --no-build-isolation
 # Only what vLLM does not provide: SPEED-Bench loading and the Triton parity test.
 uv pip install datasets pytest
-# Wheels are installed; the download cache is no longer needed.
-uv cache clean
+# No `uv cache clean`: the venv hardlinks the cache, so it frees no space and deleting ~200 packages' files stalls the pod.
 python - <<'PY'
 import torch, vllm
 print("torch", torch.__version__, "cuda", torch.version.cuda, "avail", torch.cuda.is_available())
