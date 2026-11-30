@@ -3,7 +3,8 @@
 export BIG="/tmp/$USER"
 mkdir -p "$BIG"/{uv_cache,hf,venvs,results,bank,derived,tmp,cache}
 export UV_CACHE_DIR="$BIG/uv_cache"
-export UV_LINK_MODE=copy
+# cache and venv are both under /tmp, so hardlinks halve disk writes and page-cache pressure
+export UV_LINK_MODE=hardlink
 export UV_HTTP_TIMEOUT=600
 export UV_CONCURRENT_DOWNLOADS=2
 export UV_CONCURRENT_INSTALLS=1
