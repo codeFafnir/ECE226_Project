@@ -15,6 +15,6 @@ bench/results/
 data/
 checkpoints/
 banks/
-traces/
+/traces/
 *.jsonl
 !eval/configs/*.json

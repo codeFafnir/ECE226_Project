@@ -42,7 +42,7 @@ class Qwen3MoeLM(nn.Module):
         self.to(device=device, dtype=dtype)
 
     def init_weights(self, seed: int) -> None:
-        g = torch.Generator(device=self._device)
+        g = torch.Generator(device="cpu")
         g.manual_seed(seed)
         std = self.config.initializer_range
         from abrmoe.model.layers import DenseExpertBank
