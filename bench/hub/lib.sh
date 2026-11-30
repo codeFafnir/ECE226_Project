@@ -56,8 +56,6 @@ pod_ram_gb() {
 HOST_RESERVE_GB="${HOST_RESERVE_GB:-12}"
 POD_RAM_GB="$(pod_ram_gb)"
 OFFLOAD_MAX_GB="${OFFLOAD_MAX_GB:-$((POD_RAM_GB - HOST_RESERVE_GB))}"
-# The one-off reference server may pin slightly more: nothing else runs while it is up.
-REF_OFFLOAD_GB="${REF_OFFLOAD_GB:-$((OFFLOAD_MAX_GB + 2))}"
 [ "$OFFLOAD_MAX_GB" -gt 0 ] || { echo "pod RAM ${POD_RAM_GB} GB leaves no room for offload"; return 1 2>/dev/null || exit 1; }
 BF16_GB=61
 OFFLOAD_OVERHEAD_GB=4   # KV + activations kept on GPU inside the budget
@@ -68,6 +66,8 @@ offload_gb_for_budget() { awk -v b="$1" -v w="$BF16_GB" -v o="$OFFLOAD_OVERHEAD_
 MAXLEN="${MAXLEN:-9216}"
 TOPK="${TOPK:-20}"
 REF="$RESULTS/reference/reference.jsonl"
+CONT="$RESULTS/reference/continuations.jsonl"
+REF_SEQS_PER_PASS="${REF_SEQS_PER_PASS:-32}"   # sequences per 48-layer BF16 pass; also the resume unit
 BF16=Qwen/Qwen3-30B-A3B
 FP8=Qwen/Qwen3-30B-A3B-FP8
 

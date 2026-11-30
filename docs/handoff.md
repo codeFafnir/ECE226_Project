@@ -201,7 +201,7 @@ Systems: `r2_bf16_offload`, `r1_vllm_fp8`, `abr_abr`, `abr_lru_fixed`, `abr_hobb
 - Derived checkpoint has no expert tensors; `AbrMoEMethod.create_weights` registers no parameters. This depends on vLLM's loader not requiring expert parameters.
 - Qwen3-30B-A3B: 48 layers, 128 experts, top-8, hidden 2048, moe_intermediate 768. Per-expert tensor names `model.layers.{i}.mlp.experts.{e}.{gate,up,down}_proj.weight`.
 - `enforce_eager` is required for ABR serving; baselines use vLLM defaults (favours them on speed).
-- Quality: first turn of each SPEED-Bench prompt, same token ids sent to every system (Qwen3 chat template, `enable_thinking=False`), BF16 R2 reference continuation teacher-forced via `prompt_logprobs`.
+- Quality: first turn of each SPEED-Bench prompt, same token ids sent to every system (Qwen3 chat template, `enable_thinking=False`), continuation generated greedily by FP8, BF16 reference distributions from layer-wise teacher forcing (`eval/reference_bf16.py`), each system scored on the same tokens via `prompt_logprobs`.
 - GPTQ finding: plain GPTQ on residual planes barely improved on plane 0 (eps 0.139/0.129/0.117); per-plane grid clip gives 0.091/0.025/0.0067 on a synthetic test. Tuned on Gaussian weights only; real-model ppl gate decides.
 
 ## Known risks, most likely failure points first
@@ -213,7 +213,7 @@ Systems: `r2_bf16_offload`, `r1_vllm_fp8`, `abr_abr`, `abr_lru_fixed`, `abr_hobb
 5. P0 plus non-expert weights (about 11 GB) set the budget floor; the 16 GB budget leaves little for KV and P1/P2 slots. Adjust `NONEXPERT_GB`, `KV_RESERVE_GB`, `P1_FRAC` env vars (defaults 3.5, 3, 0.6) if `start_abr` reports too few slots or vLLM reports no KV memory.
 6. Only 1 CPU core visible: quantization CPU-side steps and the torch-loop MoE may be slow.
 7. Overlay disk is ephemeral; home has only 6.3 GB free.
-8. Pod RAM is 32 GB (the OOM-kill limit; `free -g` shows host RAM). `lib.sh` derives `OFFLOAD_MAX_GB = pod RAM - HOST_RESERVE_GB (12)`: R2 budgets needing more pinned offload than that are written as `does_not_fit` (all of 16/24/32 GB), and the BF16 reference runs in its own server with `REF_OFFLOAD_GB = OFFLOAD_MAX_GB + 2`. Report this limit in the retrospective.
+8. Pod RAM is 32 GB (the OOM-kill limit; `free -g` shows host RAM). `lib.sh` derives `OFFLOAD_MAX_GB = pod RAM - HOST_RESERVE_GB (12)`: R2 budgets needing more pinned offload than that are written as `does_not_fit` (all of 16/24/32 GB). The BF16 reference uses no BF16 server: `eval.continuations` gets greedy continuations from FP8, then `eval.reference_bf16` teacher-forces them layer-wise in BF16 (one layer on GPU, zero pinned host RAM; `REF_SEQS_PER_PASS` sequences per 48-layer pass, resumable per pass). Continuations come from FP8, not BF16; the scored distributions are BF16. Report this limit in the retrospective.
 
 ## Rules for the next session
 

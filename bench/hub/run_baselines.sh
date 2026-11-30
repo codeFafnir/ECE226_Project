@@ -8,15 +8,14 @@ BUDGETS="${BUDGETS:-16 24 32}"
 CONCURRENCY="${CONCURRENCY:-1 4 16}"
 SPLITS="${SPLITS:-qualitative throughput_1k throughput_8k}"
 
-# BF16 reference: one server with offload sized to the pod RAM (see lib.sh), GPU util from the remainder.
+# BF16 reference without a BF16 server: FP8 generates greedy continuations, layer-wise BF16 teacher-forces them.
 if [ ! -s "$REF" ]; then
-  mkdir -p "$(dirname "$REF")"
-  ref_util=$(util_for_budget "$((BF16_GB - REF_OFFLOAD_GB + OFFLOAD_OVERHEAD_GB))")
-  start_server reference "$BF16" --dtype bfloat16 --gpu-memory-utilization "$ref_util" \
-    --cpu-offload-gb "$REF_OFFLOAD_GB" --max-model-len "$MAXLEN"
-  python -m eval.reference --base-url "$BASE_URL" --model-name "$SERVED_NAME" \
-    --requests "$REQ_DIR/qualitative.jsonl" --out "$REF" --top-k "$TOPK" --concurrency 4
+  start_server r1_continuations "$FP8" --gpu-memory-utilization 0.85 --max-model-len "$MAXLEN"
+  python -m eval.continuations --base-url "$BASE_URL" --model-name "$SERVED_NAME" \
+    --requests "$REQ_DIR/qualitative.jsonl" --out "$CONT" --concurrency 4
   stop_server
+  python -m eval.reference_bf16 --model-dir "$(snapshot_dir "$BF16")" --continuations "$CONT" \
+    --out "$REF" --top-k "$TOPK" --seqs-per-pass "$REF_SEQS_PER_PASS"
 fi
 
 # R2: BF16 + CPU offload sized to the budget; budgets needing more than OFFLOAD_MAX_GB of host RAM do not fit.
