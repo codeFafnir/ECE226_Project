@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Source in every hub terminal. Keeps every cache and big file off the nearly full home disk.
+export BIG="/tmp/$USER"
+mkdir -p "$BIG"/{uv_cache,hf,venvs,results,bank,derived,tmp,cache}
+export UV_CACHE_DIR="$BIG/uv_cache"
+export UV_LINK_MODE=copy
+export UV_HTTP_TIMEOUT=600
+export UV_CONCURRENT_DOWNLOADS=4
+export HF_HOME="$BIG/hf"
+export TMPDIR="$BIG/tmp"
+# vLLM, Triton, torch compile caches and ~/.cache default to home and fill it.
+export XDG_CACHE_HOME="$BIG/cache"
+export VLLM_CACHE_ROOT="$BIG/cache/vllm"
+export TRITON_CACHE_DIR="$BIG/cache/triton"
+export TORCHINDUCTOR_CACHE_DIR="$BIG/cache/inductor"
+export RESULTS="$BIG/results" BANK_DIR="$BIG/bank" DERIVED_DIR="$BIG/derived"
+# One visible core: stop BLAS/OpenMP oversubscription.
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false

@@ -28,7 +28,8 @@ wait_healthy() {
 # start_server <tag> <vllm serve args...>; sets SERVER_PID; returns 1 if the server never became healthy
 start_server() {
   local tag="$1"; shift
-  vllm serve "$@" --host 127.0.0.1 --port "$PORT" --served-model-name "$SERVED_NAME" \
+  # nohup: a dropped terminal websocket sends SIGHUP and would otherwise kill the server.
+  nohup vllm serve "$@" --host 127.0.0.1 --port "$PORT" --served-model-name "$SERVED_NAME" \
     >"$LOG_DIR/$tag.log" 2>&1 &
   SERVER_PID=$!
   wait_healthy
@@ -37,6 +38,8 @@ start_server() {
 stop_server() {
   kill "$SERVER_PID" 2>/dev/null || true
   wait "$SERVER_PID" 2>/dev/null || true
+  # orphaned engine workers keep VRAM and make the next server die on OOM
+  pkill -u "$USER" -f "VLLM::" 2>/dev/null || true
   sleep 10   # let VRAM free
 }
 

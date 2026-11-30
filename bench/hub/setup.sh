@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
-# P0 install on the hub (no root). Usage: bash bench/hub/setup.sh <venv_dir>
+# P0 install on the hub (no root). Usage: source bench/hub/env.sh; bash bench/hub/setup.sh <venv_dir>
 set -euo pipefail
-VENV="${1:?venv dir, e.g. ~/venvs/abr}"
+VENV="${1:?venv dir, e.g. $BIG/venvs/abr}"
+: "${BIG:?source bench/hub/env.sh first}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 python3 -m venv "$VENV"
 source "$VENV/bin/activate"
-python -m pip install -U pip uv
-# vLLM pins its own torch; never install torch separately afterwards.
+python -m pip install -q -U pip uv
+# vLLM pins torch and already brings transformers, safetensors, pydantic, numpy, httpx, fastapi, uvicorn, tqdm.
 uv pip install vllm
-# project deps without touching torch/vllm pins
 uv pip install -e "$ROOT" --no-deps
-uv pip install safetensors pydantic numpy httpx datasets "transformers>=4.51" tqdm matplotlib pytest fastapi uvicorn
+# Only what vLLM does not provide: SPEED-Bench loading and the Triton parity test.
+uv pip install datasets pytest
+# Wheels are installed; the download cache is no longer needed.
+uv cache clean
 python - <<'PY'
 import torch, vllm
 print("torch", torch.__version__, "cuda", torch.version.cuda, "avail", torch.cuda.is_available())
