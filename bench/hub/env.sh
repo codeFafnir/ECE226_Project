@@ -5,7 +5,8 @@ mkdir -p "$BIG"/{uv_cache,hf,venvs,results,bank,derived,tmp,cache}
 export UV_CACHE_DIR="$BIG/uv_cache"
 export UV_LINK_MODE=copy
 export UV_HTTP_TIMEOUT=600
-export UV_CONCURRENT_DOWNLOADS=4
+export UV_CONCURRENT_DOWNLOADS=2
+export UV_CONCURRENT_INSTALLS=1
 export HF_HOME="$BIG/hf"
 export TMPDIR="$BIG/tmp"
 # vLLM, Triton, torch compile caches and ~/.cache default to home and fill it.

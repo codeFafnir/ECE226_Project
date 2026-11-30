@@ -4,12 +4,13 @@ set -euo pipefail
 VENV="${1:?venv dir, e.g. $BIG/venvs/abr}"
 : "${BIG:?source bench/hub/env.sh first}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-python3 -m venv "$VENV"
+[ -x "$VENV/bin/python" ] || python3 -m venv "$VENV"
 source "$VENV/bin/activate"
 python -m pip install -q -U pip uv
 # vLLM pins torch and already brings transformers, safetensors, pydantic, numpy, httpx, fastapi, uvicorn, tqdm.
 uv pip install vllm
-uv pip install -e "$ROOT" --no-deps
+# Idempotent: re-running after a crash skips what is installed. setuptools ships with vLLM's env, so no isolated build env.
+uv pip install -e "$ROOT" --no-deps --no-build-isolation
 # Only what vLLM does not provide: SPEED-Bench loading and the Triton parity test.
 uv pip install datasets pytest
 # Wheels are installed; the download cache is no longer needed.
