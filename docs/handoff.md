@@ -76,9 +76,10 @@ Optionally delete the old home venv (`echo $VIRTUAL_ENV` shows its path) to free
 
 **B. Download models (about 120 GB)**
 ```bash
-bash bench/hub/download.sh
+nohup bash bench/hub/download.sh Qwen/Qwen3-30B-A3B-FP8 > ~/dl_fp8.log 2>&1 &    # ~31 GB, enough for step D
+# when done: same with Qwen/Qwen3-30B-A3B (~61 GB)
 ```
-Needs `HF_HOME` set (the script refuses otherwise and checks at least 120 GB free).
+One model per run, resumable; re-run the same command after a crash. Needs `HF_HOME` set (the script refuses otherwise and checks at least 70 GB free).
 
 **C. Dump the installed vLLM API**
 ```bash

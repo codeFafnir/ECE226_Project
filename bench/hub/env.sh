@@ -9,6 +9,8 @@ export UV_HTTP_TIMEOUT=600
 export UV_CONCURRENT_DOWNLOADS=2
 export UV_CONCURRENT_INSTALLS=1
 export HF_HOME="$BIG/hf"
+# The xet downloader buffers heavily in RAM; plain HTTP downloads stream to disk.
+export HF_HUB_DISABLE_XET=1 HF_HUB_ENABLE_HF_TRANSFER=0
 export TMPDIR="$BIG/tmp"
 # vLLM, Triton, torch compile caches and ~/.cache default to home and fill it.
 export XDG_CACHE_HOME="$BIG/cache"
