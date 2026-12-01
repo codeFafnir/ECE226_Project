@@ -8,6 +8,7 @@ SPLITS="${SPLITS:-qualitative throughput_1k throughput_8k}"
 BUDGETS="${BUDGETS:-2.5:4:2 3.0:4:2 4.5:8:4}"
 PERF_C="${PERF_C:-1 4}"
 MAX_EXAMPLES="${MAX_EXAMPLES:-0}"
+QUALITY_FRAC="${QUALITY_FRAC:-0.2}"
 OUT_ROOT="${OUT_ROOT:-$KV_DIR/speed}"
 cd "$ROOT"
 
@@ -22,6 +23,69 @@ requests_for() {  # <split> -> path on stdout
   mkdir -p "$OUT_ROOT/$split"
   head -n "$MAX_EXAMPLES" "$src" >"$dst"
   printf '%s\n' "$dst"
+}
+
+# write_quality_sample <split_dir> <full requests jsonl>
+# Seed 0, so every arm and every rerun scores the same prompt ids. Perf keeps the full file.
+write_quality_sample() {
+  local split_dir="$1" reqs="$2"
+  QUALITY_FRAC="$QUALITY_FRAC" python - "$split_dir" "$reqs" <<'PY'
+import json, os, random, sys
+from pathlib import Path
+
+split_dir, reqs = Path(sys.argv[1]), Path(sys.argv[2])
+frac = float(os.environ["QUALITY_FRAC"])
+rows = [json.loads(line) for line in reqs.read_text().splitlines() if line.strip()]
+k = max(1, round(frac * len(rows))) if rows else 0
+picked = random.Random(0).sample(rows, k)
+(split_dir / "quality_ids.txt").write_text("".join(row["prompt_id"] + "\n" for row in picked))
+(split_dir / "quality_requests.jsonl").write_text("".join(json.dumps(row) + "\n" for row in picked))
+print(f"{split_dir.name}: quality sample {k}/{len(rows)}", flush=True)
+PY
+}
+
+# ensure_quality_reference <split_dir>
+# Filters an existing full reference when one is already on disk. Prints NEED_GPU when rows are missing.
+ensure_quality_reference() {
+  python - "$1" <<'PY'
+import json, sys
+from pathlib import Path
+
+split_dir = Path(sys.argv[1])
+ids = [line.strip() for line in (split_dir / "quality_ids.txt").read_text().splitlines() if line.strip()]
+want = set(ids)
+
+def load(path: Path) -> list[dict[str, object]]:
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+have = {str(row["prompt_id"]): row for row in load(split_dir / "quality_reference.jsonl")}
+for row in load(split_dir / "reference.jsonl"):
+    pid = str(row["prompt_id"])
+    if pid in want and pid not in have:
+        have[pid] = row
+ordered = [have[pid] for pid in ids if pid in have]
+(split_dir / "quality_reference.jsonl").write_text("".join(json.dumps(row) + "\n" for row in ordered))
+print("READY" if len(ordered) == len(ids) else "NEED_GPU", flush=True)
+PY
+}
+
+# keep_sampled_quality <arm_dir> <ids file>
+# Drops rows outside the sample so a partial full-set score does not enter the mean.
+keep_sampled_quality() {
+  python - "$1" "$2" <<'PY'
+import json, sys
+from pathlib import Path
+
+arm_dir, ids_path = Path(sys.argv[1]), Path(sys.argv[2])
+seq = arm_dir / "quality" / "quality.jsonl"
+if not seq.is_file():
+    raise SystemExit(0)
+ids = {line.strip() for line in ids_path.read_text().splitlines() if line.strip()}
+kept = [line for line in seq.read_text().splitlines() if line.strip() and json.loads(line)["prompt_id"] in ids]
+seq.write_text("".join(line + "\n" for line in kept))
+PY
 }
 
 run_perf_arm() {  # <arm_dir> <system> <requests>
@@ -41,14 +105,18 @@ run_perf_arm() {  # <arm_dir> <system> <requests>
 for split in $SPLITS; do
   reqs="$(requests_for "$split")"
   split_dir="$OUT_ROOT/$split"
-  ref="$split_dir/reference.jsonl"
+  qreqs="$split_dir/quality_requests.jsonl"
+  qref="$split_dir/quality_reference.jsonl"
   mkdir -p "$split_dir"
+  write_quality_sample "$split_dir" "$reqs"
   unset KVMIX_SELECTOR
-  if [ ! -e "$split_dir/native_auto/DONE" ]; then
+  if [ "$(ensure_quality_reference "$split_dir")" = "NEED_GPU" ]; then
     serve_quality "ref_${split}" --kv-cache-dtype auto || exit 1
     python -m eval.reference --base-url "$BASE_URL" --model-name "$SERVED_NAME" \
-      --requests "$reqs" --out "$ref" --top-k "$TOPK" --concurrency 1
+      --requests "$qreqs" --out "$qref" --top-k "$TOPK" --concurrency 1
     stop_server
+  fi
+  if [ ! -e "$split_dir/native_auto/DONE" ]; then
     mkdir -p "$split_dir/native_auto"
     serve_perf "pref_${split}" --kv-cache-dtype auto || {
       echo "does_not_fit" >"$split_dir/native_auto.serve.status"
@@ -65,10 +133,11 @@ for split in $SPLITS; do
     arm_dir="$split_dir/$arm"
     [ -e "$arm_dir/DONE" ] && continue
     mkdir -p "$arm_dir"
+    keep_sampled_quality "$arm_dir" "$split_dir/quality_ids.txt"
     kvmix_env zipcache "$hi" "$lo" "$frac" "$arm_dir/kvstats.jsonl" ""
     serve_quality "q_${split}_${arm}" --kv-cache-dtype auto || exit 1
     python -m eval.quality.score --base-url "$BASE_URL" --model-name "$SERVED_NAME" \
-      --reference "$ref" --out-dir "$arm_dir/quality" --top-k "$TOPK" --concurrency 1
+      --reference "$qref" --out-dir "$arm_dir/quality" --top-k "$TOPK" --concurrency 1
     stop_server
     serve_perf "p_${split}_${arm}" --kv-cache-dtype auto || {
       echo "does_not_fit" >"$arm_dir.serve.status"
@@ -85,8 +154,8 @@ import json, os
 from pathlib import Path
 
 root = Path(os.environ["OUT_ROOT"])
-lines = ["| split | arm | tok/s c1 | TPOT c1 ms | tok/s c4 | dNLL | top-1 | KL |",
-         "|---|---|---|---|---|---|---|---|"]
+lines = ["| split | arm | tok/s c1 | TPOT c1 ms | tok/s c4 | dNLL | top-1 | KL | n |",
+         "|---|---|---|---|---|---|---|---|---|"]
 
 def perf(arm: Path, c: int) -> str:
     path = arm / "perf" / f"c{c}" / "perf.json"
@@ -104,9 +173,10 @@ for split in sorted(p for p in root.iterdir() if p.is_dir()):
         if qpath.exists():
             overall = json.loads(qpath.read_text())["overall"]
             dnl, top1, kl = f"{overall['mean_delta_nll']:.4f}", f"{overall['mean_top1_agreement']:.3f}", f"{overall['mean_kl']:.4f}"
+            n = str(overall["n_sequences"])
         else:
-            dnl, top1, kl = "-", "-", "-"
-        lines.append(f"| {split.name} | {arm.name} | {tok_s} | {tpot} | {perf(arm, 4)} | {dnl} | {top1} | {kl} |")
+            dnl, top1, kl, n = "-", "-", "-", "-"
+        lines.append(f"| {split.name} | {arm.name} | {tok_s} | {tpot} | {perf(arm, 4)} | {dnl} | {top1} | {kl} | {n} |")
 
 text = "\n".join(lines) + "\n"
 (root / "summary.md").write_text(text)
