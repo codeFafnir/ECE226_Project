@@ -18,3 +18,4 @@ banks/
 traces/
 *.jsonl
 !eval/configs/*.json
+AWS_Creds.txt

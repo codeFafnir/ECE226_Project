@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "ABR-MoE: Adaptive-Bitrate Expert Streaming + Attention-Aware Mixed KV Compression"
 readme = "README.md"
 requires-python = ">=3.11"
+# Mac CPU tests install these. The GPU box installs vLLM, then this repo with
+# --no-deps, then datasets. Do not add pytest or matplotlib to that install.
 dependencies = [
   "torch>=2.4",
   "safetensors>=0.4",

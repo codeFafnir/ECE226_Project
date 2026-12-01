@@ -92,7 +92,9 @@ Residual planes built with plain GPTQ barely improved over plane 0 on correlated
 
 ## Next actions, in order
 
-1. `bench/hub/probe.sh`, `setup.sh`, `download.sh`; run `dump_vllm_api.py` and reconcile `plugin.py` with the dumped signatures.
-2. `run_baselines.sh` to produce the BF16 reference and R1/R2 numbers.
-3. `quantize.sh`; stop if the P4 gate fails.
-4. `kernels.sh`, then `p6_gate.sh`, then `run_matrix.sh`.
+Mixed-KV on Marco-Nano is the active path (`docs/handoff.md`). ABR stays blocked until `eval.kvmix_report` has been run on the GPU.
+
+1. `setup.sh`, then `gate_kv.sh` (stops if vLLM rejects the Marco-Nano architecture).
+2. `run_native.sh`, `run_sensitivity.sh`, `run_kvmix.sh`.
+3. `eval.kvmix_report`. Write the GPU numbers into this file only after a gate prints PASS.
+4. Only then point ABR at Marco-Nano. The Qwen3-30B-A3B soak check (`48 * 128`) does not apply to this model.
