@@ -10,6 +10,7 @@ start_abr() {
   overrides=$(python -m abrmoe_vllm.slots --bank-dir "$BANK_DIR" --budget-gb "$budget" \
     --nonexpert-gb "$NONEXPERT_GB" --kv-reserve-gb "$KV_RESERVE_GB" --p1-frac "$P1_FRAC" \
     --policy "$policy" --static-rung "$rung" --stats-path "$RESULTS/abr_stats/${tag}.json") || return 2
+  python -c "import abrmoe_vllm.plugin" || return 2
   ABRMOE_OVERRIDES="$overrides" start_server "$tag" "$DERIVED_DIR" --quantization abrmoe --enforce-eager \
     --dtype bfloat16 --gpu-memory-utilization "$(util_for_budget "$budget")" --max-model-len "$MAXLEN"
 }

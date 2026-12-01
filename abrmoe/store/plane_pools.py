@@ -25,6 +25,7 @@ class PlaneSlotPool:
     usage: torch.Tensor = field(init=False)
     step: torch.Tensor = field(init=False)
     bank: torch.Tensor = field(init=False)
+    evictions: int = field(default=0, init=False)
 
     def __post_init__(self) -> None:
         self.slot_for_id = torch.full(
@@ -67,6 +68,7 @@ class PlaneSlotPool:
                 if old >= 0:
                     old_l, old_e = divmod(old, self.num_experts)
                     self.slot_for_id[old_l, old_e] = -1
+                    self.evictions += 1
                 fid = self.flat_id(layer_id, e)
                 self.id_of_slot[victim] = fid
                 self.slot_for_id[layer_id, e] = victim

@@ -8,7 +8,6 @@ applied synchronously by StreamExecutor; copies are small and bounded by bandwid
 from __future__ import annotations
 
 import json
-import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
@@ -35,7 +34,9 @@ from abrmoe.policy.types import (
     SkipExpert,
 )
 from abrmoe.quant.bank import NUM_PLANES, PlaneBank, layer_signs
+from abrmoe.store.overlap import OverlapBuffer
 from abrmoe.store.plane_pools import MultiPlanePools, PlaneSlotPool
+from abrmoe.store.prefill import hit_miss_split
 from abrmoe.stream.executor import StreamExecutor
 
 Policy = Literal["abr", "lru_fixed", "hobbit", "static"]
@@ -102,6 +103,7 @@ class AbrRuntime:
         self.actions_total = 0
         self.skipped_p0_actions = 0
         self.apply_seconds = 0.0
+        self.overlap = OverlapBuffer(device)
         if cfg.policy == "static":
             self.force_rung(cfg.static_rung)
 
@@ -147,6 +149,10 @@ class AbrRuntime:
             ids.flatten(), weights=topk_w.float().pow(2).flatten(), minlength=n_e
         )
         active = torch.unique(ids)
+        self._consume_prefetch(layer)
+        if self.policy is not None:
+            self._pull_next(layer, active)
+        self._prefetch_next(layer)
         rung_all = self.layer_rung(layer)
         sh, si = self.signs[layer]
         out = torch.zeros(x.shape, dtype=torch.float32, device=x.device)
@@ -154,10 +160,7 @@ class AbrRuntime:
         for s in range(0, active.numel(), self.cfg.dequant_chunk):
             chunk = active[s : s + self.cfg.dequant_chunk]
             rungs = rung_all[chunk]
-            rows = [
-                self.pools.pools[p].bank[self.pools.pools[p].slot_for_id[layer, chunk].clamp(min=0).long()]
-                for p in range(NUM_PLANES)
-            ]
+            rows = [self._plane_rows(layer, p, chunk) for p in range(NUM_PLANES)]
             gu, dn = dq(self.layout, rows, rungs, self.dtype)
             local = torch.full((n_e,), -1, dtype=torch.long, device=x.device)
             local[chunk] = torch.arange(chunk.numel(), device=x.device)
@@ -170,6 +173,61 @@ class AbrRuntime:
             hit = slots[slots >= 0].long()
             usage[hit] = self.pools.pools[p].step
         return out.to(x.dtype)
+
+    def _plane_rows(self, layer: int, plane: int, experts: torch.Tensor) -> torch.Tensor:
+        pool = self.pools.pools[plane]
+        slots = pool.slot_for_id[layer, experts.long()]
+        present = slots >= 0
+        rows = torch.zeros((experts.shape[0], pool.row_bytes), dtype=torch.uint8, device=pool.bank.device)
+        if bool(present.any()):
+            rows[present] = pool.bank[slots[present].long()]
+        return rows
+
+    def _consume_prefetch(self, layer: int) -> None:
+        kind = self.overlap.wait(layer, layer)
+        n = self.overlap.counts[layer % 2]
+        if kind == "hit":
+            self.executor.stats.prefetch_hits += n
+        elif kind == "late":
+            self.executor.stats.prefetch_late += n
+        self.overlap.release(layer, layer)
+
+    def _pull_next(self, layer: int, active: torch.Tensor) -> None:
+        """Demand-pull the next plane for routed experts that are not fully resident."""
+        st = self.executor.stats
+        rungs = self.layer_rung(layer)
+        for e in active.tolist():
+            rung = int(rungs[int(e)].item())
+            if rung >= NUM_PLANES:
+                st.pull_hits += 1
+                continue
+            plane = rung
+            slot = int(self.pools.pools[plane].slot_for_id[layer, int(e)].item())
+            _hit, miss = hit_miss_split(torch.tensor([slot], dtype=torch.int32), 0)
+            if int(miss.numel()) == 0:
+                st.pull_hits += 1
+            else:
+                self.executor._fetch(layer, int(e), plane, "host")
+                st.pull_misses += 1
+
+    def _prefetch_next(self, layer: int) -> None:
+        nxt = layer + 1
+        if self.policy is None or nxt >= self.meta.num_layers:
+            return
+        actions = self._filter(self.policy(self._observation(nxt), self.params))
+        demotes = [a for a in actions if not isinstance(a, FetchPlane)]
+        fetches = [a for a in actions if isinstance(a, FetchPlane)]
+        if demotes:
+            self.executor.apply(demotes)
+        self.actions_total += len(actions)
+        if not fetches:
+            return
+
+        def copy() -> None:
+            self.executor.apply(fetches)
+
+        self.executor.stats.prefetch_issued += len(fetches)
+        self.overlap.prefetch(nxt, nxt, len(fetches), copy)
 
     # ---- control loop ------------------------------------------------------------------
     def _observation(self, layer: int) -> Observation:
@@ -219,21 +277,6 @@ class AbrRuntime:
         for p in self.pools.pools[1:]:
             p.step += 1
         stall = 0.0
-        if self.policy is not None:
-            n_l = self.meta.num_layers
-            for k in range(self.cfg.layers_per_step):
-                layer = (self.step * self.cfg.layers_per_step + k) % n_l
-                actions = self._filter(self.policy(self._observation(layer), self.params))
-                before_bytes = self.executor.stats.bytes_pcie
-                t0 = time.perf_counter()
-                self.executor.apply(actions)
-                dt = time.perf_counter() - t0
-                moved = self.executor.stats.bytes_pcie - before_bytes
-                if moved > 0 and dt > 0:
-                    self.bw_samples.append(BwSample(bytes_moved=moved, seconds=dt))
-                self.apply_seconds += dt
-                stall += dt
-                self.actions_total += len(actions)
         row_bytes = self.meta.row_bytes
         m_used = sum(int((p.id_of_slot >= 0).sum()) for p in self.pools.pools[1:]) * row_bytes
         b_soft = int(self.cfg.b_soft_frac * (self.cfg.p1_slots + self.cfg.p2_slots) * row_bytes)
@@ -248,6 +291,10 @@ class AbrRuntime:
             "step": self.step, "policy": self.cfg.policy, "rung_histogram": self.rung_histogram(),
             "actions_total": self.actions_total, "skipped_p0_actions": self.skipped_p0_actions,
             "fetches": st.fetches, "demotes": st.demotes, "bytes_pcie": st.bytes_pcie,
+            "slot_evictions": sum(p.evictions for p in self.pools.pools),
+            "pull_hits": st.pull_hits, "pull_misses": st.pull_misses,
+            "prefetch_issued": st.prefetch_issued, "prefetch_hits": st.prefetch_hits,
+            "prefetch_late": st.prefetch_late,
             "apply_seconds": self.apply_seconds, "q_m": self.q_m, "q_s": self.q_s,
         }
 

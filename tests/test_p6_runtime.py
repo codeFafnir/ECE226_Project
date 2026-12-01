@@ -149,6 +149,78 @@ def test_routing_resolution_conventions() -> None:
         assert torch.equal(ii, ids) and torch.allclose(ww, w)
 
 
+def test_pull_counters_under_a_small_pool(bank_and_ckpt: tuple[Path, Path], tmp_path: Path) -> None:
+    bank, _ = bank_and_ckpt
+    rt = AbrRuntime(_cfg(bank, tmp_path, "abr", 2, 1, 1), CPU, torch.float32)
+    g = torch.Generator().manual_seed(1)
+    z = torch.randn(8, CFG.hidden_size, generator=g)
+    idx = torch.tensor([[0, 1, 2, 3]] * 8)
+    w = torch.full((8, 4), 0.25)
+    rt.apply_layer(0, z, idx, w)
+    st = rt.executor.stats
+    assert st.pull_misses > 0
+    assert st.pull_hits + st.pull_misses == 4
+    assert st.demotes + sum(p.evictions for p in rt.pools.pools) > 0
+
+
+def test_pressure_tight_evicts_and_slack_does_not(bank_and_ckpt: tuple[Path, Path], tmp_path: Path) -> None:
+    from abrmoe.quant.bank import BankMeta
+    from abrmoe_vllm.slots import plan_slots
+
+    bank, _ = bank_and_ckpt
+    probe = AbrRuntime(_cfg(bank, tmp_path, "static", 1, 1, 1), CPU, torch.float32)
+    meta = BankMeta(
+        num_layers=L, num_experts=E, hidden=probe.meta.hidden, inter=probe.meta.inter,
+        group_size=probe.meta.group_size, input_block=probe.meta.input_block, seed=probe.meta.seed,
+        row_bytes=probe.meta.row_bytes,
+    )
+    p0 = L * E * meta.row_bytes / (1024**3)
+    tight = plan_slots(meta, p0 + 3 * meta.row_bytes / (1024**3), 0.0, 0.0, 0.5)
+    assert tight.p1_slots < 4
+    rt = AbrRuntime(_cfg(bank, tmp_path, "abr", max(tight.p1_slots, 1), max(tight.p2_slots, 1), 1), CPU, torch.float32)
+    _drive(rt, 6, (0, 1))
+    _drive(rt, 6, (2, 3))
+    assert sum(p.evictions for p in rt.pools.pools) > 0
+    assert rt.rung_histogram().get(3, 0) != L * E
+
+    slack = AbrRuntime(_cfg(bank, tmp_path, "abr", L * E, L * E, 1), CPU, torch.float32)
+    _drive(slack, 4, (0, 1))
+    misses = slack.executor.stats.pull_misses
+    evicted = sum(p.evictions for p in slack.pools.pools)
+    _drive(slack, 4, (0, 1))
+    assert sum(p.evictions for p in slack.pools.pools) == evicted
+    assert slack.executor.stats.pull_misses == misses
+
+
+def test_prefetch_counters_balance(bank_and_ckpt: tuple[Path, Path], tmp_path: Path) -> None:
+    bank, _ = bank_and_ckpt
+    rt = AbrRuntime(_cfg(bank, tmp_path, "abr", 4, 2, 1), CPU, torch.float32)
+    _drive(rt, 3, (0, 1))
+    st = rt.executor.stats
+    assert st.prefetch_issued > 0
+    assert st.prefetch_hits + st.prefetch_late == st.prefetch_issued
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs GPU")
+def test_prefetch_hits_during_gemm() -> None:
+    from abrmoe.store.overlap import OverlapBuffer
+
+    device = torch.device("cuda")
+    buf = OverlapBuffer(device)
+    src = torch.randn(4096, 4096, device="cpu")
+    dst = torch.empty(4096, 4096, device=device)
+
+    def copy() -> None:
+        dst.copy_(src, non_blocking=True)
+
+    buf.prefetch(1, 1, 1, copy)
+    a = torch.randn(4096, 4096, device=device)
+    b = torch.randn(4096, 4096, device=device)
+    for _ in range(4):
+        a = a @ b
+    assert buf.wait(1, 1) == "hit"
+
+
 def test_slot_plan_scales_with_budget() -> None:
     from abrmoe.quant.bank import BankMeta
     from abrmoe_vllm.slots import plan_slots

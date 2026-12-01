@@ -64,12 +64,19 @@ class AbrMoEMethod(FusedMoEMethodBase):
     def get_fused_moe_quant_config(self, layer: torch.nn.Module) -> FusedMoEQuantConfig | None:
         return None
 
-    def apply(self, layer: torch.nn.Module, x: torch.Tensor, *args: Any, **kwargs: Any) -> torch.Tensor:
+    def apply(
+        self,
+        layer: torch.nn.Module,
+        x: torch.Tensor,
+        topk_weights: torch.Tensor,
+        topk_ids: torch.Tensor,
+        shared_experts: Any,
+        shared_experts_input: torch.Tensor | None,
+    ) -> torch.Tensor:
+        # Signature matches FusedMoEMethodBase.apply in vLLM 0.34.0.
+        del shared_experts, shared_experts_input
         rt = get_runtime(self.cfg, x.device, x.dtype)
-        w, ids = resolve_routing(
-            self.num_experts, self.top_k, bool(getattr(layer, "renormalize", True)), args, kwargs
-        )
-        out = rt.apply_layer(self.layer_idx, x, ids, w.to(x.dtype))
+        out = rt.apply_layer(self.layer_idx, x, topk_ids, topk_weights.to(dtype=x.dtype))
         if self.layer_idx == self.last_layer:
             rt.end_step()
         return out

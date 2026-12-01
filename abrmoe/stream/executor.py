@@ -28,6 +28,12 @@ class StreamStats:
     stall_s: float = 0.0
     fetches: int = 0
     demotes: int = 0
+    slot_evictions: int = 0
+    pull_hits: int = 0
+    pull_misses: int = 0
+    prefetch_issued: int = 0
+    prefetch_hits: int = 0
+    prefetch_late: int = 0
     kv_retiers: int = 0
     kv_evicts: int = 0
 
