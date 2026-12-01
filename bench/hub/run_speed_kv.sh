@@ -43,8 +43,13 @@ PY
 }
 
 ensure_qref() {  # filter an existing full reference, or build one for the sample only
-  local qref="$1" qreqs="$2"
-  [ -s "$qref" ] && return 0
+  local qref="$1" qreqs="$2" have want
+  if [ -s "$qref" ]; then
+    have=$(wc -l <"$qref")
+    want=$(wc -l <"$split_dir/quality_ids.txt")
+    [ "$have" = "$want" ] && return 0
+    rm -f "$qref"
+  fi
   if [ -s "$ref" ]; then
     python - "$ref" "$split_dir/quality_ids.txt" "$qref" <<'PY'
 import json, sys
@@ -65,11 +70,19 @@ PY
   stop_server
 }
 
+perf_complete() {  # <perf dir> <full requests>
+  local dir="$1" reqs="$2" have want
+  [ -s "$dir/perf.json" ] && [ -s "$dir/requests.jsonl" ] || return 1
+  have=$(wc -l <"$dir/requests.jsonl")
+  want=$(wc -l <"$reqs")
+  [ "$have" -ge "$want" ]
+}
+
 run_perf_arm() {  # <arm_dir> <system> <requests>
   local arm_dir="$1" system="$2" reqs="$3" c
   mkdir -p "$arm_dir/perf"
   for c in $PERF_C; do
-    [ -s "$arm_dir/perf/c${c}/perf.json" ] && continue
+    perf_complete "$arm_dir/perf/c${c}" "$reqs" && continue
     if ! python -m eval.run --run-id "c${c}" --system "$system" \
         --base-url "$BASE_URL" --model-name "$SERVED_NAME" \
         --requests "$reqs" --concurrency "$c" --out-dir "$arm_dir/perf"; then
