@@ -129,8 +129,11 @@ def test_lost_request_raises(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     holder = {"meta": FakeMeta(torch.arange(NB), 128, 64)}
     _install_ctx(monkeypatch, holder)
     cfg, stats, _ = hook.config_from_env({**ENV, "KVMIX_STATS": str(tmp_path / "s")})  # type: ignore[misc]
+    tracked: OrderedDict[tuple[str, int], hook.Tracked] = OrderedDict()
+    hook.on_attention(FakeAttention(kv), torch.randn(64, HEADS * GROUP * DIM), cfg, stats, "", tracked)
+    holder["meta"] = FakeMeta(torch.arange(NB), 256, 64)
     with pytest.raises(RuntimeError, match="lost track"):
-        hook.on_attention(FakeAttention(kv), torch.randn(64, HEADS * GROUP * DIM), cfg, stats, "", OrderedDict())
+        hook.on_attention(FakeAttention(kv), torch.randn(64, HEADS * GROUP * DIM), cfg, stats, "", tracked)
 
 
 def test_register_patches_attention_class(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

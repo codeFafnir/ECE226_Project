@@ -106,13 +106,15 @@ def _track(
     tracked: OrderedDict[tuple[str, int], Tracked], key: tuple[str, int], prior: int,
     max_blocks: int, bs: int, heads: int, device: torch.device,
 ) -> Tracked:
-    if prior == 0:
+    if prior == 0 or key not in tracked:
+        # prior > 0 and unseen: warmup or a request whose first forward had no metadata.
+        # The prefix stays unquantized; later steps are tracked from here.
         tracked.pop(key, None)
-        tracked[key] = Tracked(new_state(max_blocks, bs, heads, device), 0)
-    elif key not in tracked or tracked[key].last_seq != prior:
+        tracked[key] = Tracked(new_state(max_blocks, bs, heads, device), prior)
+    elif tracked[key].last_seq != prior:
         raise RuntimeError(
             f"KVMix lost track of request {key}: {prior} tokens already cached but tracked "
-            f"{tracked[key].last_seq if key in tracked else 'nothing'} "
+            f"{tracked[key].last_seq} "
             "(preemption or eviction of tracked state; lower concurrency)"
         )
     tracked.move_to_end(key)
