@@ -3,8 +3,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source bench/hub/env.sh
-# shellcheck disable=SC1091
-source "$BIG/venvs/kv/bin/activate" 2>/dev/null || true
 STAMP="$BIG/status"
 REQ_DIR="$BIG/requests"
 mkdir -p "$STAMP" "$REQ_DIR"
@@ -12,7 +10,8 @@ exec > >(tee -a "$BIG/remote_boot.log") 2>&1
 echo "== remote_boot $(date) branch=$(git rev-parse --abbrev-ref HEAD) sha=$(git rev-parse --short HEAD) =="
 [ "$(git rev-parse --abbrev-ref HEAD)" = "raghu" ] || { echo "expected branch raghu" >&2; exit 1; }
 
-if [ ! -x "$BIG/venvs/kv/bin/python" ]; then
+if ! "$BIG/venvs/kv/bin/python" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; then
+  rm -rf "$BIG/venvs/kv"
   bash bench/hub/setup.sh "$BIG/venvs/kv"
 fi
 # shellcheck disable=SC1091

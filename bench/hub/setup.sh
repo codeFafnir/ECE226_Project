@@ -5,9 +5,16 @@ set -euo pipefail
 VENV="${1:?venv dir, e.g. $BIG/venvs/kv}"
 : "${BIG:?source bench/hub/env.sh first}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-python3 -m venv "$VENV"
+# AL2023 ships Python 3.9. This project requires 3.11, so uv supplies the interpreter.
+if ! command -v uv >/dev/null 2>&1; then
+  python3 -m pip install -q -U uv --user
+fi
+export PATH="${HOME}/.local/bin:${PATH}"
+uv python install 3.11
+rm -rf "$VENV"
+uv venv --python 3.11 "$VENV"
+# shellcheck disable=SC1091
 source "$VENV/bin/activate"
-python -m pip install -q -U pip uv
 cuda_major="$(nvidia-smi | sed -n 's/.*CUDA Version: \([0-9][0-9]*\)\..*/\1/p' | head -1)"
 [ -n "$cuda_major" ] || { echo "could not read CUDA Version from nvidia-smi" >&2; exit 1; }
 # A CUDA 13 wheel on a CUDA 12 driver makes torch.cuda.is_available() false.
