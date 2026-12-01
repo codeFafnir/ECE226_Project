@@ -14,7 +14,7 @@ REF="$KV_DIR/reference.jsonl"
 mkdir -p "$LOG_DIR" "$KV_DIR" "$DATA_DIR"
 
 MODEL=AIDC-AI/Marco-Nano-Instruct
-MAXLEN="${MAXLEN:-16384}"
+MAXLEN="${MAXLEN:-18432}"
 TOPK="${TOPK:-20}"
 SCORE_TOKENS="${SCORE_TOKENS:-128}"
 N_LAYERS="${N_LAYERS:-28}"
