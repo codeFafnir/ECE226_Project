@@ -99,6 +99,31 @@ def test_patched_attention_tiers_cache_and_logs(monkeypatch: pytest.MonkeyPatch,
     assert '"seq_len": 192' in last and '"hi": 18' in last
 
 
+def test_lbnhc_layout_matches_engine_layout(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    g = torch.Generator().manual_seed(1)
+    engine = torch.randn(2, NB, BS, HEADS, DIM, generator=g)
+    lbnhc = engine.permute(1, 3, 2, 0, 4).reshape(NB, HEADS, BS, 2 * DIM).contiguous()
+    table = torch.randperm(NB, generator=g)
+    holder: dict[str, FakeMeta] = {}
+    _install_ctx(monkeypatch, holder)
+    cfg, _, _ = hook.config_from_env({**ENV, "KVMIX_STATS": str(tmp_path / "s")})  # type: ignore[misc]
+    seq = 12 * BS
+
+    def run(cache: torch.Tensor) -> None:
+        tracked: OrderedDict[tuple[str, int], hook.Tracked] = OrderedDict()
+        for end in range(64, seq + 1, 64):
+            holder["meta"] = FakeMeta(table, end, 64)
+            hook.on_attention(
+                FakeAttention(cache), torch.randn(64, HEADS * GROUP * DIM, generator=g),
+                cfg, str(tmp_path / "s"), "", tracked,
+            )
+
+    run(engine)
+    run(lbnhc)
+    back = lbnhc.view(NB, HEADS, BS, 2, DIM).permute(3, 0, 2, 1, 4)
+    assert torch.allclose(back, engine, atol=1e-6)
+
+
 def test_lost_request_raises(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     kv = torch.randn(2, NB, BS, HEADS, DIM)
     holder = {"meta": FakeMeta(torch.arange(NB), 128, 64)}

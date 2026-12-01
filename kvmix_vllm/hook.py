@@ -86,6 +86,22 @@ def _kv_for_layer(layer: nn.Module, virtual_engine: int) -> torch.Tensor:
     return kv[virtual_engine] if isinstance(kv, (list, tuple)) else kv
 
 
+def engine_kv(kv: torch.Tensor, block_size: int) -> torch.Tensor:
+    """View a cache as [2, num_blocks, block_size, heads, dim].
+
+    vLLM 0.34 stores LBNHC: [num_blocks, heads, block_size, 2 * dim].
+    """
+    if kv.dim() == 5 and kv.shape[0] == 2 and kv.shape[2] == block_size:
+        return kv
+    if kv.dim() == 4 and kv.shape[2] == block_size and kv.shape[3] % 2 == 0:
+        num_blocks, heads, _, twice = kv.shape
+        return kv.view(num_blocks, heads, block_size, 2, twice // 2).permute(3, 0, 2, 1, 4)
+    raise ValueError(
+        f"unsupported kv_cache {tuple(kv.shape)}; need [2, NB, {block_size}, H, D] "
+        f"or LBNHC [NB, H, {block_size}, 2D]"
+    )
+
+
 def _track(
     tracked: OrderedDict[tuple[str, int], Tracked], key: tuple[str, int], prior: int,
     max_blocks: int, bs: int, heads: int, device: torch.device,
@@ -117,11 +133,10 @@ def on_attention(
     if not isinstance(ctx.attn_metadata, dict):
         raise TypeError(f"expected dict attn_metadata, got {type(ctx.attn_metadata).__name__}")
     meta = ctx.attn_metadata[layer.layer_name]  # type: ignore[attr-defined]
-    kv = _kv_for_layer(layer, ctx.virtual_engine)
-    if kv.numel() == 0:
+    raw = _kv_for_layer(layer, int(getattr(ctx, "virtual_engine", 0)))
+    if raw.numel() == 0:
         return
-    if kv.dim() != 5 or kv.shape[0] != 2 or kv.shape[2] != cfg.block_size:
-        raise ValueError(f"unsupported kv_cache {tuple(kv.shape)}; need [2, NB, {cfg.block_size}, H, D]")
+    kv = engine_kv(raw, cfg.block_size)
     if not kv.is_floating_point() or kv.element_size() < 2:
         raise TypeError(f"KVMix needs an unquantized KV cache, got {kv.dtype}")
     heads, dim = kv.shape[3], kv.shape[4]
