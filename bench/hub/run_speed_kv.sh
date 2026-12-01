@@ -4,9 +4,9 @@
 # Smoke: MAX_EXAMPLES=20 SPLITS=qualitative BUDGETS=3.0:4:2 OUT_ROOT=$KV_DIR/speed_smoke bash bench/hub/run_speed_kv.sh
 source "$(dirname "$0")/lib.sh"
 : "${REQ_DIR:?dir with <split>.jsonl from prepare_requests}"
-SPLITS="${SPLITS:-qualitative throughput_1k throughput_8k}"
-BUDGETS="${BUDGETS:-2.5:4:2 3.0:4:2 4.5:8:4}"
-PERF_C="${PERF_C:-1 4}"
+SPLITS="${SPLITS:-throughput_1k}"
+BUDGETS="${BUDGETS:-4.5:8:4}"
+PERF_C="${PERF_C:-1 3}"
 MAX_EXAMPLES="${MAX_EXAMPLES:-0}"
 QUALITY_FRAC="${QUALITY_FRAC:-0.05}"
 QUALITY_SEED="${QUALITY_SEED:-0}"
@@ -140,21 +140,22 @@ import json, os
 from pathlib import Path
 
 root = Path(os.environ["OUT_ROOT"])
-lines = ["| split | arm | tok/s c1 | TPOT c1 ms | tok/s c4 | dNLL | top-1 | KL |",
-         "|---|---|---|---|---|---|---|---|"]
+lines = ["| split | arm | tok/s c1 | TPOT c1 ms | tok/s c3 | TPOT c3 ms | dNLL | top-1 | KL |",
+         "|---|---|---|---|---|---|---|---|---|"]
 
-def perf(arm: Path, c: int) -> str:
+def perf(arm: Path, c: int) -> tuple[str, str]:
     path = arm / "perf" / f"c{c}" / "perf.json"
     if not path.exists():
         status = arm / "perf" / f"c{c}.status"
-        return status.read_text().strip() if status.exists() else "-"
+        missing = status.read_text().strip() if status.exists() else "-"
+        return missing, "-"
     row = json.loads(path.read_text())["perf"]
-    return f"{row['tokens_per_s']:.2f}" if c == 4 else f"{row['tokens_per_s']:.2f} | {row['tpot_p50_ms']:.1f}"
+    return f"{row['tokens_per_s']:.2f}", f"{row['tpot_p50_ms']:.1f}"
 
 for split in sorted(p for p in root.iterdir() if p.is_dir()):
     for arm in sorted(p for p in split.iterdir() if p.is_dir() and (p / "DONE").exists()):
-        c1 = perf(arm, 1)
-        tok_s, tpot = (c1.split(" | ") + ["-"])[:2] if " | " in c1 else (c1, "-")
+        tok1, tpot1 = perf(arm, 1)
+        tok3, tpot3 = perf(arm, 3)
         qpath = arm / "quality" / "quality.jsonl"
         ids_path = split / "quality_ids.txt"
         if qpath.exists():
@@ -170,7 +171,9 @@ for split in sorted(p for p in root.iterdir() if p.is_dir()):
                 dnl, top1, kl = "-", "-", "-"
         else:
             dnl, top1, kl = "-", "-", "-"
-        lines.append(f"| {split.name} | {arm.name} | {tok_s} | {tpot} | {perf(arm, 4)} | {dnl} | {top1} | {kl} |")
+        lines.append(
+            f"| {split.name} | {arm.name} | {tok1} | {tpot1} | {tok3} | {tpot3} | {dnl} | {top1} | {kl} |"
+        )
 
 text = "\n".join(lines) + "\n"
 (root / "summary.md").write_text(text)

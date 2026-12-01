@@ -43,7 +43,8 @@ if [ ! -e "$STAMP/smoke.ok" ]; then
   touch "$STAMP/smoke.ok"
 fi
 if [ ! -e "$STAMP/full.ok" ]; then
-  REQ_DIR="$REQ_DIR" OUT_ROOT="$KV_DIR/speed" bash bench/hub/run_speed_kv.sh
+  SPLITS=throughput_1k BUDGETS="4.5:8:4" PERF_C="1 3" \
+    REQ_DIR="$REQ_DIR" OUT_ROOT="$KV_DIR/speed" bash bench/hub/run_speed_kv.sh
   touch "$STAMP/full.ok"
 fi
 echo "SPEED_KV_DONE $(date)"
