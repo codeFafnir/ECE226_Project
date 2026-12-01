@@ -91,18 +91,24 @@ def subsample_stratified(prompts: list[Prompt], n: int, seed: int) -> list[Promp
 
 
 def find_prepared_file(data_dir: Path, config_name: str) -> Path:
-    """Locate the prepared file for a config under prepare_data.py's output dir."""
-    candidates = sorted(
+    """Locate the prepared file for a config under prepare_data.py's output dir.
+
+    Model-Optimizer writes ``<output>/speed/<config>/test.parquet``.
+    """
+    files = [
         p
         for p in data_dir.rglob("*")
-        if p.is_file()
-        and config_name in p.name
-        and p.suffix in (".jsonl", ".json", ".parquet")
-    )
-    if not candidates:
+        if p.is_file() and p.suffix in (".jsonl", ".json", ".parquet")
+    ]
+    in_dir = sorted(p for p in files if p.parent.name == config_name)
+    if in_dir:
+        parquet = [p for p in in_dir if p.name == "test.parquet"]
+        return parquet[0] if parquet else in_dir[0]
+    named = sorted(p for p in files if p.stem == config_name or config_name in p.name)
+    if not named:
         raise FileNotFoundError(f"no prepared file for {config_name} under {data_dir}")
-    exact = [p for p in candidates if p.stem == config_name]
-    return exact[0] if exact else candidates[0]
+    exact = [p for p in named if p.stem == config_name]
+    return exact[0] if exact else named[0]
 
 
 def load_speedbench_prepared(

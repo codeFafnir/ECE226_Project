@@ -12,12 +12,17 @@ from eval.datasets.speedbench import load_speedbench_prepared
 
 
 def build_prompt_ids(tokenizer: PreTrainedTokenizerBase, text: str) -> list[int]:
-    """Qwen3 chat template, thinking disabled; tokenized client-side for identical inputs."""
+    """Chat template, tokenized client-side so every system sees the same ids.
+
+    Thinking is disabled only when the template declares ``enable_thinking``.
+    """
+    template = tokenizer.chat_template or ""
+    thinking = {"enable_thinking": False} if "enable_thinking" in template else {}
     templated = tokenizer.apply_chat_template(
         [{"role": "user", "content": text}],
         add_generation_prompt=True,
         tokenize=False,
-        enable_thinking=False,
+        **thinking,
     )
     return list(tokenizer(templated, add_special_tokens=False)["input_ids"])
 

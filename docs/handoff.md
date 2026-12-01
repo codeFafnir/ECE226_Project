@@ -8,9 +8,9 @@ Serve `AIDC-AI/Marco-Nano-Instruct` with vLLM on the CSE291 EC2 box and finish t
 
 Marco-Nano is Qwen3-MoE architecture: 8B total, 0.6B active, 28 layers, 232 experts, top-8, hidden 1024, 16 query heads, 8 KV heads, head dim 128. BF16 weights are about 16 GB, so they fit the L4 (24 GB) with KV left over. No CPU offload. No Qwen3-30B download.
 
-Box: `i-035e789cad43ca158`, us-west-2, L4 24 GB, 8 vCPU, 32 GiB RAM, data disk `/data`. Start and SSH with `CSE291_LLM_Agent_Sys/agentic_pipeline/experiments/box.sh`. Stop the CSE291 vLLM process before this experiment. One `vllm serve` at a time.
+Box: `i-035e789cad43ca158`, us-west-2, L4 24 GB, 8 vCPU, 32 GiB RAM, data disk `/data`. The box does not rsync a working tree. `bench/hub/launch_l4.sh` starts the instance and `git clone --branch raghu` from `https://github.com/codeFafnir/ECE226_Project.git` into `/data/ECE226_Project`, then nohups `bench/hub/remote_boot.sh`. One `vllm serve` at a time. The CSE291 server is killed first.
 
-Project root on the Mac: `/Users/raghu/coding/ECE226/ECE226_Project`. On the box: `/data/ECE226_Project`.
+Project root on the Mac: `/Users/raghu/coding/ECE226/ECE226_Project` (branch `raghu`). On the box: `/data/ECE226_Project` at the same branch. Push to `origin/raghu` before launching, or the box runs the previous commit.
 
 Do not edit `/Users/raghu/.cursor/plans/abr-moe_vllm_speed-bench_30ba8f93.plan.md`.
 
@@ -37,6 +37,16 @@ source $BIG/venvs/kv/bin/activate
 ## Steps, in order
 
 Stop at the first failure. Do not continue to ABR.
+
+The box path is one command from the Mac. It clones `raghu`, installs, downloads Marco-Nano, builds SPEED-Bench (`qualitative`, `throughput_1k`, `throughput_8k`), runs a 20-prompt smoke, then the full mixed-KV vs uncompressed-KV comparison.
+
+```bash
+bash bench/hub/launch_l4.sh
+```
+
+Log on the box: `/data/abr/remote_boot.log`. Result table: `$KV_DIR/speed/summary.md`. A smoke failure stops the job before the full run. `throughput_16k` and `throughput_32k` are not built.
+
+Manual steps below are the same phases, if you are already on the box on branch `raghu`.
 
 **A. Install**
 
