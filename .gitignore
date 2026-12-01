@@ -1,0 +1,8 @@
+.cache/
+.venv/
+__pycache__/
+*.py[cod]
+*.pt
+*.pth
+*.safetensors
+.DS_Store
