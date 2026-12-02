@@ -1,0 +1,55 @@
+{
+  "model": "AIDC-AI/Marco-Nano-Instruct",
+  "split": "throughput_1k_expert",
+  "prompts": 96,
+  "server": "enforce-eager, zipcache 4.5 (8/4)",
+  "old_abr_32_slots": {
+    "1": {"n_ok": 96, "n_failed": 0, "tokens_per_s": 3.164, "ttft_p50_ms": 4352.4, "tpot_p50_ms": 284.6, "e2e_p50_ms": 40518.9},
+    "3": {"n_ok": 96, "n_failed": 0, "tokens_per_s": 4.587, "ttft_p50_ms": 8764.8, "tpot_p50_ms": 587.9, "e2e_p50_ms": 83622.4},
+    "quality": {"mean_delta_nll": 0.018846, "mean_top1_agreement": 0.951458, "mean_kl": 0.021025}
+  },
+  "arms": {
+    "zipcache_4.5": {
+      "experts": "gpu",
+      "perf": {
+        "1": {"n_ok": 96, "n_failed": 0, "tokens_per_s": 15.309882510789333, "ttft_p50_ms": 252.25784749818558, "tpot_p50_ms": 63.84852994883623, "e2e_p50_ms": 8359.087279501182, "wall_s": 802.5535134800011, "output_tokens": 12287},
+        "3": {"n_ok": 96, "n_failed": 0, "tokens_per_s": 22.860390457024728, "ttft_p50_ms": 603.8352574996679, "tpot_p50_ms": 127.75305878739611, "e2e_p50_ms": 16808.770738998646, "wall_s": 537.5236273020018, "output_tokens": 12288}
+      }
+    },
+    "zipcache_4.5_abr": {
+      "experts_per_layer": 64,
+      "perf": {
+        "1": {"n_ok": 96, "n_failed": 0, "tokens_per_s": 2.477077429862057, "ttft_p50_ms": 10993.182863501715, "tpot_p50_ms": 330.1767699763797, "e2e_p50_ms": 52940.1105629986, "wall_s": 4960.684656791003, "output_tokens": 12288},
+        "3": {"n_ok": 96, "n_failed": 0, "tokens_per_s": 2.444725377968731, "ttft_p50_ms": 20425.157949001004, "tpot_p50_ms": 1064.6326110558082, "e2e_p50_ms": 156924.1405885041, "wall_s": 5010.378715901999, "output_tokens": 12249}
+      },
+      "quality": {
+        "overall": {"n_sequences": 96, "n_tokens": 12278, "mean_delta_nll": 0.015585602635611888, "mean_top1_agreement": 0.9563446815442255, "mean_kl": 0.01896345998603542},
+        "by_category": {
+          "high_entropy": {"n_sequences": 24, "n_tokens": 3072, "mean_delta_nll": 0.00477486819761726, "mean_top1_agreement": 0.9684244791666666, "mean_kl": 0.009310920938414754},
+          "low_entropy": {"n_sequences": 48, "n_tokens": 6144, "mean_delta_nll": 0.017110623985386795, "mean_top1_agreement": 0.9602864583333334, "mean_kl": 0.018907725333290746},
+          "mixed": {"n_sequences": 24, "n_tokens": 3062, "mean_delta_nll": 0.023371639546291994, "mean_top1_agreement": 0.9363161332462443, "mean_kl": 0.02875935602155273}
+        }
+      },
+      "demotes": 0,
+      "slot_evictions": 3751419,
+      "pin_evictions": 888134,
+      "pull_hits": 2798408,
+      "pull_misses": 3751483,
+      "prefetch_issued": 1728,
+      "prefetch_hits": 51,
+      "prefetch_late": 0,
+      "fetches": 3753211,
+      "bytes_pcie": 8854935699456,
+      "unique_max": [232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232, 232]
+    },
+    "graph_native_kv": {
+      "experts_per_layer": 64,
+      "zipcache": false,
+      "cudagraph_capture_sizes": [1, 2, 4],
+      "perf": {
+        "1": {"n_ok": 96, "n_failed": 0, "tokens_per_s": 8.65191000829497, "ttft_p50_ms": 10104.422102998797, "tpot_p50_ms": 37.08238209841024, "e2e_p50_ms": 14790.67678249703, "wall_s": 1417.374890428, "output_tokens": 12263},
+        "3": {"n_ok": 96, "n_failed": 0, "tokens_per_s": 9.646829647608337, "ttft_p50_ms": 19414.045145000273, "tpot_p50_ms": 159.99194141339848, "e2e_p50_ms": 39764.36327000192, "wall_s": 1272.2314426939993, "output_tokens": 12273}
+      }
+    }
+  }
+}

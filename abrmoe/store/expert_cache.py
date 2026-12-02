@@ -75,6 +75,8 @@ class ExpertCache:
         rows = slots + 1
         self.gpu_w13 = torch.zeros((self.n_layers, rows, self.inter * 2, self.hidden), device=device, dtype=gate.dtype)
         self.gpu_w2 = torch.zeros((self.n_layers, rows, self.hidden, self.inter), device=device, dtype=down.dtype)
+        self.stage13 = torch.empty((slots, self.inter * 2, self.hidden), dtype=gate.dtype)
+        self.stage2 = torch.empty((slots, self.hidden, self.inter), dtype=down.dtype)
         self.tick = 0
         self.forwards = 0
         self.stats = StreamStats()
@@ -100,14 +102,15 @@ class ExpertCache:
     def _copy_pairs(self, layer: int, expert_ids: list[int], slot_ids: list[int]) -> None:
         if not expert_ids:
             return
-        experts_idx = torch.tensor(expert_ids, dtype=torch.long)
         slots_idx = torch.tensor(slot_ids, dtype=torch.long, device=self.device)
-        fused = torch.cat(
-            (self.cpu_gate[layer].index_select(0, experts_idx), self.cpu_up[layer].index_select(0, experts_idx)),
-            dim=1,
-        )
-        self.gpu_w13[layer].index_copy_(0, slots_idx, fused.to(self.device))
-        self.gpu_w2[layer].index_copy_(0, slots_idx, self.cpu_w2[layer].index_select(0, experts_idx).to(self.device))
+        stage13 = self.stage13[: len(expert_ids)]
+        stage2 = self.stage2[: len(expert_ids)]
+        for row, expert in enumerate(expert_ids):
+            stage13[row, : self.inter].copy_(self.cpu_gate[layer, expert])
+            stage13[row, self.inter :].copy_(self.cpu_up[layer, expert])
+            stage2[row].copy_(self.cpu_w2[layer, expert])
+        self.gpu_w13[layer].index_copy_(0, slots_idx, stage13.to(self.device))
+        self.gpu_w2[layer].index_copy_(0, slots_idx, stage2.to(self.device))
         self.stats.fetches += len(expert_ids)
         self.stats.bytes_pcie += self.expert_bytes * len(expert_ids)
 
