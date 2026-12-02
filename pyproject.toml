@@ -23,6 +23,7 @@ cuda = ["triton>=3.0"]
 
 [project.entry-points."vllm.general_plugins"]
 kvmix = "kvmix_vllm:register"
+expert_cache = "abrmoe_vllm.bf16_hook:register"
 
 [project.scripts]
 abrmoe-serve = "abrmoe.server.app:main"

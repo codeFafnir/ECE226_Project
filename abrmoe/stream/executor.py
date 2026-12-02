@@ -29,6 +29,7 @@ class StreamStats:
     fetches: int = 0
     demotes: int = 0
     slot_evictions: int = 0
+    pin_evictions: int = 0
     pull_hits: int = 0
     pull_misses: int = 0
     prefetch_issued: int = 0
